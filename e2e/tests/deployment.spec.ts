@@ -146,8 +146,8 @@ const RULES: Rule[] = [
   {
     id: "php-fpm-over-the-pool-socket",
     why: "PHP-FPM pool of §10, over its unix socket — never a network listener",
-    nginx: ["fastcgi_pass unix:/run/php-fpm/clara.sock;"],
-    apache: ["proxy:unix:/run/php-fpm/clara.sock|fcgi://localhost"],
+    nginx: ["fastcgi_pass unix:/var/run/php-fpm/clara.sock;"],
+    apache: ["proxy:unix:/var/run/php-fpm/clara.sock|fcgi://localhost"],
   },
   {
     id: "import-body-limit",

@@ -558,7 +558,7 @@ Create the pool `/etc/php-fpm.d/clara.conf`:
 user  = clara
 group = clara
 
-listen       = /run/php-fpm/clara.sock
+listen       = /var/run/php-fpm/clara.sock
 ; the web server's user: nginx (§11.2), or apache with Apache httpd (§11.3)
 listen.owner = nginx
 listen.group = nginx
@@ -590,7 +590,7 @@ php_admin_value[upload_max_filesize] = 32M
 ```bash
 php-fpm -t
 systemctl enable --now php-fpm
-ls -l /run/php-fpm/clara.sock        # srw-rw---- nginx nginx  (apache apache with httpd)
+ls -l /var/run/php-fpm/clara.sock    # srw-rw---- nginx nginx  (apache apache with httpd)
 ```
 
 Notes:
@@ -754,7 +754,7 @@ server {
         fastcgi_param HTTP_X_INTERNAL_SERVICE_TOKEN "";
         fastcgi_param HTTP_X_INTERNAL_USER_ID "";
         fastcgi_param HTTP_X_INTERNAL_SESSION_EPOCH "";
-        fastcgi_pass  unix:/run/php-fpm/clara.sock;
+        fastcgi_pass  unix:/var/run/php-fpm/clara.sock;
         fastcgi_read_timeout 600s;
     }
 
@@ -798,7 +798,7 @@ starting httpd:
 sed -i -e 's/^listen.owner = nginx/listen.owner = apache/' \
        -e 's/^listen.group = nginx/listen.group = apache/' /etc/php-fpm.d/clara.conf
 systemctl restart php-fpm
-ls -l /run/php-fpm/clara.sock        # srw-rw---- apache apache
+ls -l /var/run/php-fpm/clara.sock    # srw-rw---- apache apache
 ```
 
 With the nginx owner left in place, every page answers Apache's own *503 Service Unavailable* ("The
@@ -1117,7 +1117,7 @@ Each audit table has one partition per year (`p2026`, `p2027`, …). The API cre
 | `ping database (mariadb): … Access denied` | `DB_PASSWORD` differs from the account's password, or `DB_HOST` is not `127.0.0.1` (the account is `'clara'@'127.0.0.1'`). |
 | `apply migration …: … command denied` | Upgrade without `clara-db-grants install` (section 15.4). |
 | Browser shows "The web application is misconfigured" | The web layer refused its configuration. The reason is in `/var/log/php-fpm/error.log` (`"configuration refused startup"`). Common causes: `.env` not readable by `clara` (mode/owner or SELinux label), or `SESSION_DIR` not writable. |
-| `502 Bad Gateway` on pages | PHP-FPM is not running, or the socket is not `/run/php-fpm/clara.sock`. Check `systemctl status php-fpm`. |
+| `502 Bad Gateway` on pages | PHP-FPM is not running, or the socket is not `/var/run/php-fpm/clara.sock`. Check `systemctl status php-fpm`. |
 | `502 Bad Gateway` on `POST /api/`, or pages report the service unavailable | API down (`systemctl status clara-api`), or SELinux blocks the connection (`getsebool httpd_can_network_connect` must be `on`). |
 | Login seems to work but you land on the login page again | The session cookie is HTTPS-only (`SESSION_COOKIE_SECURE=1`, named `__Host-csms_session`). Use `https://` and the exact host name in `WEB_PUBLIC_URL` — the `__Host-` cookie is not shared with any other host or subdomain. |
 | Users report "signed out everywhere" | A session id was used again after it had been replaced: either a copied cookie, or a response that never reached the browser followed by more than a minute without a request. Each case is in the audit log as `session_replay_detected` with the address. Repeated cases from one address warrant a closer look. |
