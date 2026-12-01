@@ -1340,9 +1340,33 @@ final class ControlPanelController extends Controller
         ]);
     }
 
-    /** Starts the Monitoring section's authenticated background stress-test worker. */
+    /**
+     * Starts the Monitoring section's authenticated background stress-test worker — only while
+     * the API reports rate limiting off (REQ-UI-068): the worker sends
+     * requests as fast as the API answers, so a limited run only gets this host's own address
+     * blocked and fails. The view disables its button on the same condition; this is what enforces it,
+     * and a limiter state that cannot be read starts nothing either.
+     */
     public function startMonitoringStressTest(): Response
     {
+        try {
+            $limiter = $this->api->get('/api/v1/system/blocked-ips');
+        } catch (ApiException $e) {
+            $this->logger->error('monitoring stress test could not start', [
+                'reason' => 'rate limiter state unavailable: ' . $e->code(),
+                'user' => Session::userId(),
+            ]);
+            $this->flashDanger($this->i18n->t('admin.monitoring.stress.start_failed'));
+
+            return $this->toSection('monitoring');
+        }
+        if (($limiter['enabled'] ?? null) !== false) {
+            $this->logger->warn('monitoring stress test refused: rate limiting is enabled', ['user' => Session::userId()]);
+            $this->flashDanger($this->i18n->t('admin.monitoring.stress.rate_limited'));
+
+            return $this->toSection('monitoring');
+        }
+
         try {
             (new MonitoringStressTest($this->config))->start(Session::userId());
         } catch (\RuntimeException $e) {

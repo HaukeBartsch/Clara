@@ -77,6 +77,12 @@ test.describe("Monitoring in the Control Panel (REQ-UI-064)", () => {
     await expect(page.locator("[data-clara-mon-blocked-body]")).toContainText(/No addresses are blocked\.|\d+\.\d+\.\d+\.\d+/)
     await expect(page.locator("[data-clara-mon-rate-settings]")).toContainText(/Rate limiting is (on|off)/)
 
+    // The stress test is offered exactly while rate limiting is off, and says why when it is not
+    // (REQ-UI-068, DEV-UI-29).
+    const limited = /Rate limiting is on/.test(await page.locator("[data-clara-mon-rate-settings]").innerText())
+    await expect(page.getByRole("button", { name: "Start Stress Test" })).toBeEnabled({ enabled: !limited })
+    await expect(page.locator("[data-clara-mon-stress-rate-limited]")).toBeVisible({ visible: limited })
+
     // The failure line stays hidden while the API answers.
     await expect(page.locator("[data-clara-mon-failed]")).toBeHidden()
 

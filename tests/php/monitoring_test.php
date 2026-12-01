@@ -7,6 +7,11 @@
 
 declare(strict_types=1);
 
+use Clara\Config;
+use Clara\MonitoringStressTest;
+use Clara\Response;
+use Clara\Session;
+
 /** A snapshot shaped like GET /api/v1/system/metrics (§4.25). */
 function monitoring_metrics(array $overrides = []): array
 {
@@ -50,6 +55,45 @@ function monitoring_region(): array
     $response->sendTo($sink);
 
     return [$response, $sink];
+}
+
+/** The rendered Start button tag and the rate-limiting line under it. */
+function monitoring_stress_controls(): array
+{
+    $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'monitoring']))->dispatch()->body();
+    assert_same(1, preg_match('/<button[^>]*data-clara-mon-stress-button[^>]*>/s', $body, $button));
+    assert_same(1, preg_match('/<p[^>]*data-clara-mon-stress-rate-limited[^>]*>.*?<\/p>/s', $body, $reason));
+
+    return [$button[0], $reason[0]];
+}
+
+/** Press Start Stress Test. */
+function monitoring_start(Config $config): Response
+{
+    return router_for(
+        http_request('POST', '/admin', browser_headers(), ['csrf_token' => str_repeat('a', 64)],
+            ['section' => 'monitoring', 'action' => 'monitoring_stress_test']),
+        $config
+    )->dispatch();
+}
+
+/** Runs $body with a configuration whose work directory says a run is under way, then clears it. */
+function with_running_stress_test(callable $body): void
+{
+    $config = test_config(['INTERNAL_SERVICE_TOKEN' => 'monitoring-test-' . bin2hex(random_bytes(16))]);
+    $directory = (new ReflectionProperty(MonitoringStressTest::class, 'directory'))
+        ->getValue(new MonitoringStressTest($config));
+    $statusPath = $directory . '/status.json';
+    mkdir($directory, 0700);
+    file_put_contents($statusPath, json_encode([
+        'status' => 'running', 'phase' => 'import', 'progress' => 40, 'updated_at' => gmdate(DATE_ATOM),
+    ]));
+    try {
+        $body($config);
+    } finally {
+        array_map('unlink', glob($directory . '/*') ?: []);
+        rmdir($directory);
+    }
 }
 
 describe('Monitoring section (§5.11, REQ-UI-064)', function (): void {
@@ -180,6 +224,75 @@ describe('Monitoring section (§5.11, REQ-UI-064)', function (): void {
         assert_same('unavailable', $payload['metrics_error']);
         assert_same(null, $payload['rate_limit']);
         assert_same('unavailable', $payload['rate_limit_error']);
+    });
+
+    it('offers the stress test only while rate limiting is off (REQ-UI-068, DEV-UI-29)', function (): void {
+        sign_in(['is_admin' => 1]);
+
+        queue_shell();
+        queue_monitoring_facts(); // the limiter is on
+        [$button, $reason] = monitoring_stress_controls();
+        assert_contains(' disabled', $button);
+        assert_not_contains('hidden', $reason);
+        assert_contains('not available while rate limiting is on', $reason);
+
+        resetApi();
+        queue_shell();
+        queue_monitoring_facts(null, monitoring_rate_limit(['enabled' => false]));
+        [$button, $reason] = monitoring_stress_controls();
+        assert_not_contains('disabled', $button);
+        assert_contains(' hidden', $reason);
+
+        // Unknown offers no run, but does not claim the limiter is on.
+        resetApi();
+        queue_shell();
+        api_route('/api/v1/system/metrics', monitoring_metrics());
+        api_route('/api/v1/system/blocked-ips', ['error' => 'unavailable'], 503);
+        [$button, $reason] = monitoring_stress_controls();
+        assert_contains(' disabled', $button);
+        assert_contains(' hidden', $reason);
+    });
+
+    it('refuses to start the stress test while rate limiting is on, or its state is unknown', function (): void {
+        // Each case: the API's answer, its status, and the flash the administrator reads.
+        foreach ([
+            [monitoring_rate_limit(), 200, 'not available while rate limiting is on'],
+            [['rpm' => 600], 200, 'not available while rate limiting is on'],
+            [['error' => 'unavailable'], 503, 'The stress test could not start'],
+        ] as [$answer, $status, $flash]) {
+            resetApi();
+            sign_in(['is_admin' => 1]);
+            queue_shell();
+            api_route('/api/v1/system/blocked-ips', $answer, $status);
+
+            // The run under way keeps a regression from launching a real worker: past the limiter
+            // check the action would answer the worker's own refusal, a different flash.
+            with_running_stress_test(function (Config $config) use ($flash): void {
+                $response = monitoring_start($config);
+
+                assert_same(302, $response->status());
+                assert_same('/admin?section=monitoring', $response->headers()['Location']);
+                assert_contains($flash, json_encode(Session::takeFlash()));
+            });
+        }
+    });
+
+    it('hands over to the worker once the limiter is off', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/system/blocked-ips', monitoring_rate_limit(['enabled' => false, 'blocked' => []]));
+
+        // A run already under way answers the worker's own refusal, which shows the limiter check
+        // let the action through without this test launching forty projects' worth of load.
+        with_running_stress_test(function (Config $config): void {
+            $flash = json_encode((function () use ($config): array {
+                monitoring_start($config);
+
+                return Session::takeFlash();
+            })());
+            assert_contains('The stress test could not start', $flash);
+            assert_not_contains('rate limiting', $flash);
+        });
     });
 
     it('distinguishes "rate limiting is off" in the blocked table', function (): void {

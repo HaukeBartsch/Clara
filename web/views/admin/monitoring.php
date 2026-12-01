@@ -85,6 +85,9 @@ $stressState = (string) ($stressStatus['status'] ?? '');
 $stressPhase = in_array($stressStatus['phase'] ?? '', ['startup', 'setup', 'import', 'export', 'complete', 'failed'], true)
     ? (string) $stressStatus['phase']
     : 'startup';
+// REQ-UI-068: a run is offered only while the API reports rate limiting off. A state that could not
+// be read offers none either, but only a limiter known to be on is named as the reason.
+$limiterEnabled = is_array($rateLimit) ? ($rateLimit['enabled'] ?? null) : null;
 ?>
 <h1 class="h4 mb-3"><?= View::e($view->t('admin.monitoring.title')) ?></h1>
 
@@ -99,10 +102,13 @@ $stressPhase = in_array($stressStatus['phase'] ?? '', ['startup', 'setup', 'impo
         data-clara-mon-stress-form>
         <?= $view->csrfField() ?>
         <button class="btn btn-sm btn-warning" type="submit" data-clara-mon-stress-button
-            <?= $stressState === 'running' ? 'disabled' : '' ?>>
+            aria-describedby="clara-mon-stress-rate-limited"
+            <?= $stressState === 'running' || $limiterEnabled !== false ? 'disabled' : '' ?>>
             <?= View::e($view->t('admin.monitoring.stress.start')) ?>
         </button>
     </form>
+    <p class="small text-body-secondary mb-2" id="clara-mon-stress-rate-limited" data-clara-mon-stress-rate-limited
+        <?= $limiterEnabled === true ? '' : 'hidden' ?>><?= View::e($view->t('admin.monitoring.stress.rate_limited')) ?></p>
     <p class="small mb-2" data-clara-mon-stress-message <?= $stressStatus === null ? 'hidden' : '' ?>>
         <?php if ($stressStatus !== null): ?>
             <?= View::e($view->t('admin.monitoring.stress.phase.' . $stressPhase)) ?>

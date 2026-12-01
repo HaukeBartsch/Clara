@@ -398,13 +398,22 @@ let startingSince = null
  */
 const START_GRACE_MS = 5 * POLL_MS
 
-function renderStressTest(stressTest) {
+/**
+ * The Stress Test block from one tick. The button is offered only while the API reports rate limiting
+ * off (REQ-UI-068) — unknown counts as unavailable, but only a limiter known to be on shows the line
+ * that says why. The server refuses the POST on the same condition; a run already under way keeps its
+ * phase and progress whatever the limiter is set to.
+ */
+function renderStressTest(stressTest, rateLimit) {
   const section = document.querySelector("[data-clara-mon-stress]")
   if (!section) return
 
   const button = section.querySelector("[data-clara-mon-stress-button]")
   const message = section.querySelector("[data-clara-mon-stress-message]")
   const progress = section.querySelector("[data-clara-mon-stress-progress]")
+  const rateLimited = section.querySelector("[data-clara-mon-stress-rate-limited]")
+  const limiterOn = Boolean(rateLimit) && rateLimit.enabled === true
+  const limiterOff = Boolean(rateLimit) && rateLimit.enabled === false
   const status = stressTest && typeof stressTest.status === "string" ? stressTest.status : ""
   const phases = ["startup", "setup", "import", "export", "complete", "failed"]
   const phase = stressTest && phases.includes(stressTest.phase) ? stressTest.phase : "failed"
@@ -412,11 +421,14 @@ function renderStressTest(stressTest) {
   if (isRunning(stressTest)) {
     startFailed = false // a worker is up: an earlier press that did not take has been overtaken
     startingSince = null
+  } else if (startingSince !== null && limiterOn) {
+    startingSince = null // refused by the limiter check: the rate-limited line is the reason, not the server log
   } else if (startingSince !== null && Date.now() - startingSince > START_GRACE_MS) {
     startFailed = true // asked for a run, and after a grace of several ticks nothing is running
     startingSince = null
   }
-  if (button) button.disabled = status === "running"
+  if (button) button.disabled = status === "running" || !limiterOff
+  if (rateLimited) rateLimited.hidden = !limiterOn
   if (progress) {
     progress.hidden = !stressTest
     progress.value = Math.max(0, Math.min(100, num(stressTest && stressTest.progress)))
@@ -466,7 +478,7 @@ async function tick() {
       currentValues()
     }
     renderRateLimit(facts.rate_limit || null)
-    renderStressTest(facts.stress_test || null)
+    renderStressTest(facts.stress_test || null, facts.rate_limit || null)
     showFailed(facts.metrics_error || facts.rate_limit_error || null) // one failing endpoint is the finding, not an error page
     if (facts.metrics) lastSuccessAt = Date.now()
   } catch (error) {

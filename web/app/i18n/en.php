@@ -462,6 +462,7 @@ return [
     'admin.monitoring.stress.start' => 'Start Stress Test',
     'admin.monitoring.stress.started' => 'The stress test started in the background. Progress will appear here.',
     'admin.monitoring.stress.start_failed' => 'The stress test could not start. Check the web server log for details.',
+    'admin.monitoring.stress.rate_limited' => 'The stress test is not available while rate limiting is on: its requests would exceed the limit and be refused. Turn rate limiting off in Settings to run it.',
     'admin.monitoring.stress.progress' => 'Stress-test progress',
     'admin.monitoring.stress.phase.startup' => 'Starting',
     'admin.monitoring.stress.phase.setup' => 'Adding instruments',

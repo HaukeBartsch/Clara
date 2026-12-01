@@ -331,6 +331,7 @@
     "admin.monitoring.stress.start": "Start belastningstest",
     "admin.monitoring.stress.started": "Belastningstesten starta i bakgrunnen. Framdrifta blir vist her.",
     "admin.monitoring.stress.start_failed": "Belastningstesten kunne ikkje starte. Sjå loggen til webtenaren for detaljar.",
+    "admin.monitoring.stress.rate_limited": "Belastningstesten er ikkje tilgjengeleg medan fartsavgrensing er på: førespurnadene ville gått over grensa og blitt avviste. Slå av fartsavgrensing i Innstillingar for å køyre han.",
     "admin.monitoring.stress.progress": "Framdrift for belastningstesten",
     "admin.monitoring.stress.phase.startup": "Startar",
     "admin.monitoring.stress.phase.setup": "Legg til instrument",
