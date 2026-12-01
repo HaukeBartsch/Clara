@@ -10,11 +10,14 @@
 # Output in dist/:
 #   clara-<rev>-rhel-amd64-kit.tar.gz
 #     clara-<rev>-rhel-amd64-kit/
-#       clara-<rev>.tar.gz     the release: clara/bin/api-server, clara/web/, clara/.env.example
-#       deploy/                reverse-proxy reference configurations (nginx, apache2)
-#       INSTALL.md             installation guide
-#       SHA256SUMS             checksums of the files above; on the server:
-#                                cd clara-<rev>-rhel-amd64-kit && sha256sum -c SHA256SUMS
+#       clara-<rev>-rhel-amd64.tar.gz  the release: clara/bin/api-server, clara/web/,
+#                                      clara/.env.example
+#       deploy/                        reverse-proxy reference configurations (nginx, apache2)
+#       INSTALL.md                     installation guide
+#       i18n/nb.json, nn.json          Norwegian (bokmål, nynorsk) draft translations; an admin
+#                                      loads them from disk via Control Panel → Translations → Import
+#       SHA256SUMS                     checksums of the files above; on the server:
+#                                        cd clara-<rev>-rhel-amd64-kit && sha256sum -c SHA256SUMS
 #
 # The release tarball has the layout INSTALL.md §4 unpacks into /opt. The assistant model
 # (tools/fetch_assistant_model.sh) is not part of the kit.
@@ -57,8 +60,8 @@ else
 fi
 
 rev=$(git rev-parse --short HEAD)
-release_name="clara-${rev}"
-kit_name="${release_name}-${PLATFORM}-kit"
+release_name="clara-${rev}-${PLATFORM}"
+kit_name="${release_name}-kit"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "note: the working tree has uncommitted changes; they are NOT in the kit (building ${rev})" >&2
@@ -100,6 +103,8 @@ rm -rf "$kit" "$dist/$kit_name.tar.gz"
 mkdir -p "$kit"
 make_tgz "$kit/$release_name.tar.gz" -C "$stage" clara
 cp -R "$src/deploy" "$src/INSTALL.md" "$kit/"
+mkdir -p "$kit/i18n"
+cp "$src/tools/i18n/nb.json" "$src/tools/i18n/nn.json" "$kit/i18n/"
 
 (cd "$kit" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort \
   | while IFS= read -r f; do sha256 "$f"; done > SHA256SUMS)
