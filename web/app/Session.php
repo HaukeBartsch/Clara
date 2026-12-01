@@ -594,6 +594,42 @@ final class Session
     }
 
     /**
+     * Remembers that the API built this provider's test sign-in address (REQ-AUTH-101). Only the
+     * endpoint and the client id are kept: the address's query carries the flow's state and nonce.
+     * The issuer is kept so that a provider configured differently since does not inherit the line.
+     */
+    public static function setAuthTestStart(int $provider, string $issuer, string $authorizeUrl, int $now): void
+    {
+        parse_str((string) parse_url($authorizeUrl, PHP_URL_QUERY), $query);
+        $clientId = $query['client_id'] ?? '';
+        $_SESSION['_auth_test_starts'][$provider] = [
+            'issuer' => $issuer,
+            'endpoint' => substr((string) strtok($authorizeUrl, '?#'), 0, 512),
+            'client_id' => is_string($clientId) ? substr($clientId, 0, 256) : '',
+            'at' => $now,
+        ];
+    }
+
+    /** Forgets it: the provider's latest test did not get that far. */
+    public static function clearAuthTestStart(int $provider): void
+    {
+        unset($_SESSION['_auth_test_starts'][$provider]);
+    }
+
+    /**
+     * The remembered start of one provider's latest test, or null. Kept for the session, not
+     * one-time: a test that stops at the provider never returns to collect it.
+     *
+     * @return array{issuer: string, endpoint: string, client_id: string, at: int}|null
+     */
+    public static function authTestStart(int $provider, string $issuer): ?array
+    {
+        $start = $_SESSION['_auth_test_starts'][$provider] ?? null;
+
+        return is_array($start) && ($start['issuer'] ?? null) === $issuer ? $start : null;
+    }
+
+    /**
      * Both session bounds of REQ-AUTH-015: SESSION_LIFETIME from sign-in (`issued_at`),
      * and SESSION_IDLE_TIMEOUT from the last request (`last_seen_at`). lifecycle() ends
      * such a session before any guard runs; the guard asks again so a page can never be

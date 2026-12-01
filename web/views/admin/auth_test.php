@@ -107,6 +107,17 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
             <p class="small text-body-secondary"><?= View::e($view->t($singleSignOut
                 ? 'admin.auth.register.sso_on'
                 : 'admin.auth.register.sso_off')) ?></p>
+            <?php if (is_array($provider['started'])): ?>
+                <div class="alert alert-success small py-2" role="status">
+                    <?= View::e($view->t('admin.auth.started', [
+                        'setting' => 'OAUTH2_' . $provider['index'],
+                        'time' => gmdate('Y-m-d H:i:s', $provider['started']['at']) . ' UTC',
+                    ])) ?>
+                    <div class="text-break"><?= View::e($view->t('admin.auth.started.detail')) ?>
+                        <code><?= View::e($provider['started']['endpoint']) ?></code>,
+                        <?= View::e($view->t('admin.auth.client_id')) ?> <code><?= View::e($provider['started']['client_id']) ?></code></div>
+                </div>
+            <?php endif; ?>
             <form method="post" action="/admin?action=test_oauth">
                 <?= $view->csrfField() ?>
                 <input type="hidden" name="section" value="auth">

@@ -142,8 +142,14 @@ final class ControlPanelController extends Controller
         $index = filter_var($this->request->field('provider'), FILTER_VALIDATE_INT);
         foreach ($this->config->oauthProviders as $provider) {
             if ($provider['index'] === $index) {
+                Session::clearAuthTestStart($index);
                 try {
-                    return Response::redirect($this->auth->beginOauthTestRedirect($provider));
+                    $url = $this->auth->beginOauthTestRedirect($provider);
+                    // The API knows the provider and has read its discovery document, whatever
+                    // happens at the provider from here on (REQ-AUTH-101).
+                    Session::setAuthTestStart($index, $provider['issuer'], $url, time());
+
+                    return Response::redirect($url);
                 } catch (ApiException $e) {
                     // The start failed before the browser left — discovery, or a response mode
                     // the provider does not offer (REQ-CFG-041). That is the finding: report it
@@ -162,6 +168,7 @@ final class ControlPanelController extends Controller
      * character for character (REQ-AUTH-100): the sign-in callback, and — for single sign-out
      * (REQ-CFG-036) — the post-logout return and the back-channel logout address. An address
      * that is not configured yet is shown as the value to configure, marked as a suggestion.
+     * A test that reached the redirect shows on the provider's card (REQ-AUTH-101).
      */
     private function authTestPage(array $report = [], string $error = ''): Response
     {
@@ -187,6 +194,7 @@ final class ControlPanelController extends Controller
                 ? $provider['backchannel_logout_path']
                 : Config::BACKCHANNEL_LOGOUT_PREFIX . 'idp' . $provider['index']),
             'backchannel_configured' => $provider['backchannel_logout_path'] !== '',
+            'started' => Session::authTestStart($provider['index'], $provider['issuer']),
         ], $this->config->oauthProviders);
         $servers = array_map(static fn (array $server): array => [
             'index' => $server['index'],

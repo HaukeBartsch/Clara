@@ -17,6 +17,7 @@ use Clara\Auth;
 use Clara\Config;
 use Clara\ConfigError;
 use Clara\CurlTransport;
+use Clara\FormDeparture;
 use Clara\I18n;
 use Clara\Logger;
 use Clara\Oauth;
@@ -80,7 +81,8 @@ try {
     $auth = new Auth($api, $logger, $config, new Oauth($api, $config, $logger));
 
     $router = new Router($config, $request, $api, $i18n, $view, $auth, $logger);
-    $response = $router->dispatch();
+    // A form answered by a redirect off this site is blocked by form-action (see FormDeparture).
+    $response = FormDeparture::detach($request, $router->dispatch(), $i18n);
 } catch (ConfigError $e) {
     // A missing extension or an unusable transport: same operator-facing page as
     // a bad .env, because it is the same class of problem.

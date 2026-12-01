@@ -161,6 +161,50 @@ describe('OAuth2 authorization code through the Go API (Sequence A)', function (
         assert_same(0, api_calls_to('/api/v1/auth/login'));
     });
 
+    /** The provider's test button, then the section as the browser finds it when it comes back (REQ-AUTH-101). */
+    $testThenRender = static function (Clara\Config $config): array {
+        queue_shell();
+        $start = router_for(http_request('POST', '/admin', browser_headers(), [
+            'csrf_token' => str_repeat('a', 64), 'provider' => '1',
+        ], ['action' => 'test_oauth']), $config)->dispatch();
+        queue_shell();
+
+        return [$start, router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config)->dispatch()->body()];
+    };
+
+    it('shows that the API has loaded a provider once its test reached the redirect', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/as/authorization.oauth2?client_id=csms-x&state=state-123&nonce=nonce-123',
+        ] + oauth_flow_response());
+
+        [$start, $body] = $testThenRender(oauth_config());
+
+        assert_same(302, $start->status());
+        assert_contains('The API has loaded this provider (OAUTH2_1)', $body);
+        assert_contains('<code>https://idp.example.org/as/authorization.oauth2</code>', $body);
+        assert_contains('<code>csms-x</code>', $body);
+        assert_not_contains('state-123', json_encode($_SESSION['_auth_test_starts']));
+        assert_not_contains('nonce-123', json_encode($_SESSION['_auth_test_starts']));
+        assert_true(Session::authTestStart(1, 'https://other.example.org') === null, 'another issuer does not inherit it');
+    });
+
+    it('says nothing of the kind before a test, or after one the API refused', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        $config = oauth_config();
+        queue_shell();
+        $before = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config)->dispatch()->body();
+        assert_not_contains('The API has loaded this provider', $before);
+
+        Session::setAuthTestStart(1, $config->oauthProviders[0]['issuer'], 'https://idp.example.org/a?client_id=c', 1);
+        api_route('/api/v1/auth/oauth/start', ['error' => 'unknown_provider', 'message' => '', 'status' => 400], 400);
+        [$start, $body] = $testThenRender($config);
+
+        assert_contains('This provider is not configured.', $start->body());
+        assert_not_contains('The API has loaded this provider', $start->body());
+        assert_not_contains('The API has loaded this provider', $body);
+    });
+
     /**
      * Renders the Control Panel's authentication section around one stored diagnostic report,
      * which is what the callback leaves behind (§2.11). The page is where a report becomes an
