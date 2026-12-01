@@ -65,6 +65,7 @@ The deployment rules come from [Design/Technology_Stack_Design.md](Design/Techno
 |---|---|---|
 | `/opt/clara/bin/api-server` | API binary (static, no runtime dependencies) | `root`, `0755` |
 | `/opt/clara/web/` | PHP application, templates, vendored CSS/JS/fonts | `root`, `0755`/`0644` |
+| `/opt/clara/stress/stress_api.py` | Python client the Monitoring page's **Stress Test** starts (REQ-UI-068); never served | `root`, `0644` |
 | `/opt/clara/.env` | the single configuration file, including secrets | `root:clara`, `0640` |
 | `/var/lib/clara/sessions/` | PHP session files | `clara:clara`, `0700` |
 | `/etc/systemd/system/clara-api.service` | API service | `root`, `0644` |
@@ -74,7 +75,7 @@ The deployment rules come from [Design/Technology_Stack_Design.md](Design/Techno
 | `/usr/local/sbin/clara-db-grants` | switches database privileges for upgrades | `root`, `0750` |
 | `/usr/local/sbin/clara-backup` | database + configuration backup | `root`, `0750` |
 
-**Keep `bin/`, `web/` and `.env` together under `/opt/clara`.** The API reads `.env` from its working directory (`/opt/clara`), and the web layer reads `.env` from the directory above `web/`. Both components must see the same file (ASM-CFG-1).
+**Keep `bin/`, `web/`, `stress/` and `.env` together under `/opt/clara`.** The API reads `.env` from its working directory (`/opt/clara`), and the web layer reads `.env` from the directory above `web/`. Both components must see the same file (ASM-CFG-1). The Monitoring page looks for its stress-test client in `stress/` beside `web/`.
 
 ---
 
@@ -121,8 +122,9 @@ mkdir -p dist/clara/bin
 (cd api && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
   go build -trimpath -ldflags="-s -w" -o ../dist/clara/bin/api-server ./cmd/server)
 
-# the web application and the configuration reference, exactly as committed
-git archive --format=tar HEAD web .env.example | tar -x -C dist/clara
+# the web application, the configuration reference and the Monitoring page's stress-test
+# client (the rest of stress/ is for development), exactly as committed
+git archive --format=tar HEAD web .env.example stress/stress_api.py | tar -x -C dist/clara
 
 # one tarball to copy to the server
 tar -C dist -czf clara-$(git rev-parse --short HEAD).tar.gz clara
@@ -142,11 +144,11 @@ All server commands below run as **root** (`sudo -i`).
 
 ```bash
 dnf -y update
-dnf -y install tar openssl policycoreutils-python-utils chrony
+dnf -y install tar openssl policycoreutils-python-utils chrony python3
 systemctl enable --now chronyd
 ```
 
-An accurate clock matters for CLARA: TOTP login codes and audit timestamps depend on it.
+An accurate clock matters for CLARA: TOTP login codes and audit timestamps depend on it. `python3` (3.9 or later, standard library only) is used by the Monitoring page's **Stress Test** alone; everything else works without it.
 
 ### 4.2 PHP 8.3, PHP-FPM and nginx
 
@@ -182,8 +184,8 @@ creating a second directive), then restart PHP-FPM:
 disable_functions = exec,passthru,system,popen,shell_exec
 ```
 
-**Keep `proc_open` enabled.** CLARA uses it to start parallel LDAP login attempts, so including it
-in `disable_functions` breaks LDAP authentication. This setting is defense in depth, not a
+**Keep `proc_open` enabled.** CLARA uses it to start parallel LDAP login attempts and the
+Monitoring page's stress test, so including it in `disable_functions` breaks both. This setting is defense in depth, not a
 replacement for the service-account and SELinux restrictions below. If CLARA or a later dependency
 needs one of the disabled functions, remove only that function from the list when required, after
 reviewing the need and testing the changed configuration. Confirm the effective setting for both
@@ -224,9 +226,9 @@ install -d -o clara -g clara -m 0700 /var/lib/clara/sessions
 # unpack the release from section 3
 tar -xzf /tmp/clara-<rev>.tar.gz -C /opt --no-same-owner
 chown -R root:root /opt/clara
-chmod -R u=rwX,go=rX /opt/clara/web
+chmod -R u=rwX,go=rX /opt/clara/web /opt/clara/stress
 chmod 0755 /opt/clara/bin/api-server
-ls -l /opt/clara        # bin/  web/  .env.example
+ls -lA /opt/clara       # bin/  stress/  web/  .env.example
 ```
 
 The code is owned by `root` and only readable by `clara`, so a compromised PHP or API process cannot modify the application.
@@ -347,6 +349,7 @@ Leave SELinux enforcing. nginx (or Apache httpd) and PHP-FPM all run in the `htt
 ```bash
 semanage fcontext -a -t bin_t                  '/opt/clara/bin(/.*)?'
 semanage fcontext -a -t httpd_sys_content_t    '/opt/clara/web(/.*)?'
+semanage fcontext -a -t httpd_sys_content_t    '/opt/clara/stress(/.*)?'
 semanage fcontext -a -t httpd_sys_content_t    '/opt/clara/\.env'
 semanage fcontext -a -t httpd_sys_rw_content_t '/var/lib/clara/sessions(/.*)?'
 restorecon -Rv /opt/clara /var/lib/clara
@@ -1075,9 +1078,10 @@ clara-db-grants install
 # 2. swap the code (keep the previous version for a rollback)
 systemctl stop clara-api
 cd /opt/clara && mv bin bin.previous && mv web web.previous
+[ ! -d stress ] || mv stress stress.previous     # releases before 2026-12 have no stress/
 tar -xzf /tmp/clara-<new>.tar.gz -C /opt --no-same-owner
-chown -R root:root /opt/clara/bin /opt/clara/web
-chmod -R u=rwX,go=rX /opt/clara/web
+chown -R root:root /opt/clara/bin /opt/clara/web /opt/clara/stress
+chmod -R u=rwX,go=rX /opt/clara/web /opt/clara/stress
 restorecon -R /opt/clara
 
 # 3. migrate and check
@@ -1092,10 +1096,10 @@ systemctl reload php-fpm
 
 # 5. verify (section 13.1 and Control Panel → Configuration Check),
 #    then remove the previous version
-rm -rf /opt/clara/bin.previous /opt/clara/web.previous
+rm -rf /opt/clara/bin.previous /opt/clara/web.previous /opt/clara/stress.previous
 ```
 
-**Rollback:** stop `clara-api`, move `bin.previous` and `web.previous` back, restore the backup from step 0 (section 15.3), then start again.
+**Rollback:** stop `clara-api`, move `bin.previous`, `web.previous` and (where present) `stress.previous` back, restore the backup from step 0 (section 15.3), then start again.
 
 If you skip step 1, a migration that needs more than the runtime rights stops the API at startup with `apply migration …: … command denied`. Run `clara-db-grants install` and continue with step 3. Always run step 4, even when startup succeeded: only step 4 gives tables created by new migrations their `UPDATE`/`DELETE` grants.
 
@@ -1120,6 +1124,7 @@ Each audit table has one partition per year (`p2026`, `p2027`, …). The API cre
 | `413 Request Entity Too Large` on an import | Body over `client_max_body_size` (32 MiB, the API's own limit). |
 | LDAP login always says the sign-in service cannot be reached | Network/firewall towards the directory, untrusted `ldaps` CA, `php-cli` missing, or `proc_open` disabled in `php.ini`. |
 | An OIDC provider test stops at Discovery | Control Panel → Authentication Test shows the status the discovery request got. `404` means `OAUTH2_n_ISSUER` names a place with no `.well-known/openid-configuration`: copy the `issuer` value out of the provider's own document instead of typing a server root (PingFederate serves it under its IdP root, not `/`). `0` means nothing answered — DNS, TLS, firewall; the API log names the discovery URL tried and the cause (`oauth provider unreachable`), as it does when a sign-in from the login page fails the same way. A mismatch between configured and published issuer is reported as its own reason, with both values in the API log (`oauth discovery issuer mismatch`). |
+| Monitoring → Stress Test reports "The stress test script is missing." or "Python 3 is unavailable" | `/opt/clara/stress/stress_api.py` is absent or not readable by `clara` (section 5, or the labels of section 7), or the `python3` package is not installed (section 4.1). |
 | Anything works with `setenforce 0` but not with SELinux on | `ausearch -m AVC -ts recent`; re-run the labels and booleans of section 7. |
 
 ---

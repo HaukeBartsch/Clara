@@ -11,7 +11,7 @@
 #   clara-<rev>-rhel-amd64-kit.tar.gz
 #     clara-<rev>-rhel-amd64-kit/
 #       clara-<rev>-rhel-amd64.tar.gz  the release: clara/bin/api-server, clara/web/,
-#                                      clara/.env.example
+#                                      clara/.env.example, clara/stress/stress_api.py
 #       deploy/                        reverse-proxy reference configurations (nginx, apache2)
 #       INSTALL.md                     installation guide
 #       i18n/nb.json, nn.json          Norwegian (bokmål, nynorsk) draft translations; an admin
@@ -96,6 +96,9 @@ case "$info" in
 esac
 
 cp -R "$src/web" "$src/.env.example" "$stage/clara/"
+# the Monitoring page starts this one client (REQ-UI-068); the rest of stress/ is dev only
+mkdir -p "$stage/clara/stress"
+cp "$src/stress/stress_api.py" "$stage/clara/stress/"
 chmod 0755 "$stage/clara/bin/api-server"
 
 echo "==> packaging ${kit_name}.tar.gz"
