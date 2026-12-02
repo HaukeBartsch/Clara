@@ -595,17 +595,20 @@ final class Session
 
     /**
      * Remembers that the API built this provider's test sign-in address (REQ-AUTH-101). Only the
-     * endpoint and the client id are kept: the address's query carries the flow's state and nonce.
+     * endpoint, the client id and the redirect URI (REQ-AUTH-103) are kept: the rest of the
+     * address's query carries the flow's state and nonce.
      * The issuer is kept so that a provider configured differently since does not inherit the line.
      */
     public static function setAuthTestStart(int $provider, string $issuer, string $authorizeUrl, int $now): void
     {
         parse_str((string) parse_url($authorizeUrl, PHP_URL_QUERY), $query);
         $clientId = $query['client_id'] ?? '';
+        $redirectUri = $query['redirect_uri'] ?? '';
         $_SESSION['_auth_test_starts'][$provider] = [
             'issuer' => $issuer,
             'endpoint' => substr((string) strtok($authorizeUrl, '?#'), 0, 512),
             'client_id' => is_string($clientId) ? substr($clientId, 0, 256) : '',
+            'redirect_uri' => is_string($redirectUri) ? substr($redirectUri, 0, 512) : '',
             'at' => $now,
         ];
     }
@@ -620,13 +623,14 @@ final class Session
      * The remembered start of one provider's latest test, or null. Kept for the session, not
      * one-time: a test that stops at the provider never returns to collect it.
      *
-     * @return array{issuer: string, endpoint: string, client_id: string, at: int}|null
+     * @return array{issuer: string, endpoint: string, client_id: string, redirect_uri: string, at: int}|null
      */
     public static function authTestStart(int $provider, string $issuer): ?array
     {
         $start = $_SESSION['_auth_test_starts'][$provider] ?? null;
 
-        return is_array($start) && ($start['issuer'] ?? null) === $issuer ? $start : null;
+        // A record from before REQ-AUTH-103 has no redirect URI; it reads as none sent.
+        return is_array($start) && ($start['issuer'] ?? null) === $issuer ? $start + ['redirect_uri' => ''] : null;
     }
 
     /**

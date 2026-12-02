@@ -213,6 +213,39 @@ describe('OAuth2 authorization code through the Go API (Sequence A)', function (
         assert_not_contains('The API sent client ID', $body);
     });
 
+    it('shows the redirect URI the API sent, apart from the authorization endpoint', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/as/authorization.oauth2?client_id=csms'
+                . '&redirect_uri=' . rawurlencode('http://localhost:8000/auth/callback') . '&state=s',
+        ] + oauth_flow_response());
+
+        [, $body] = $testThenRender(oauth_config());
+
+        assert_contains('sent first to the provider&#039;s authorization endpoint', $body);
+        assert_contains('return it to the redirect URI', $body);
+        assert_contains('<code>http://localhost:8000/auth/callback</code></div>', $body);
+        assert_not_contains('The API sent redirect URI', $body);
+    });
+
+    it('warns when the API sent a different redirect URI than the card lists to register', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/as/authorization.oauth2?client_id=csms'
+                . '&redirect_uri=' . rawurlencode('https://old.example.org/auth/callback') . '&state=s',
+        ] + oauth_flow_response());
+
+        [, $body] = $testThenRender(oauth_config());
+
+        assert_contains('The API sent redirect URI &quot;https://old.example.org/auth/callback&quot; to the provider, but this page lists &quot;http://localhost:8000/auth/callback&quot;', $body);
+    });
+
+    it('reads a record kept before the redirect URI was as one without it', function (): void {
+        $_SESSION['_auth_test_starts'][1] = ['issuer' => 'https://idp.example.org', 'endpoint' => 'https://idp.example.org/a', 'client_id' => 'c', 'at' => 1];
+
+        assert_same('', Session::authTestStart(1, 'https://idp.example.org')['redirect_uri']);
+    });
+
     it('says nothing of the kind before a test, or after one the API refused', function () use ($testThenRender): void {
         sign_in(['is_admin' => 1]);
         $config = oauth_config();

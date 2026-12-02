@@ -116,7 +116,24 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
                     <div class="text-break"><?= View::e($view->t('admin.auth.started.detail')) ?>
                         <code><?= View::e($provider['started']['endpoint']) ?></code>,
                         <?= View::e($view->t('admin.auth.client_id')) ?> <code><?= View::e($provider['started']['client_id']) ?></code></div>
+                    <?php if ($provider['started']['redirect_uri'] !== ''): ?>
+                        <?php
+                        // The value the provider compares with its registration (REQ-AUTH-103) —
+                        // not the endpoint above, which is where the flow begins.
+                        ?>
+                        <div class="text-break"><?= View::e($view->t('admin.auth.started.redirect_uri')) ?>
+                            <code><?= View::e($provider['started']['redirect_uri']) ?></code></div>
+                    <?php endif; ?>
                 </div>
+                <?php if ($provider['started']['redirect_uri'] !== '' && $provider['started']['redirect_uri'] !== $provider['redirect_uri']): ?>
+                    <div class="alert alert-warning small py-2" role="alert">
+                        <?= View::e($view->t('admin.auth.redirect_uri_mismatch', [
+                            'api' => $provider['started']['redirect_uri'],
+                            'web' => $provider['redirect_uri'],
+                        ])) ?>
+                        <div class="mt-1"><code>systemctl restart clara-api &amp;&amp; systemctl reload php-fpm</code></div>
+                    </div>
+                <?php endif; ?>
                 <?php if ($provider['started']['client_id'] !== $provider['client_id']): ?>
                     <?php
                     // The API reads .env once at startup, PHP on every request: an edit without
