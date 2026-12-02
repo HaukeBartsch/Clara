@@ -246,6 +246,43 @@ describe('OAuth2 authorization code through the Go API (Sequence A)', function (
         assert_same('', Session::authTestStart(1, 'https://idp.example.org')['redirect_uri']);
     });
 
+    /** The Authentication Test section as an administrator sees it under one configuration. */
+    $renderAuthSection = static function (Clara\Config $config): string {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+
+        return router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config)->dispatch()->body();
+    };
+
+    it('warns about a configured address that is not under WEB_PUBLIC_URL', function () use ($renderAuthSection): void {
+        $body = $renderAuthSection(oauth_config([
+            'WEB_PUBLIC_URL' => 'https://clara.example.org:4444',
+            'OAUTH2_1_REDIRECT_URI' => 'http://localhost:8000/auth/callback',
+            'OAUTH2_1_POST_LOGOUT_REDIRECT_URI' => 'https://clara.example.org/auth/logged-out',
+        ]));
+
+        assert_contains('OAUTH2_1_REDIRECT_URI is set to &quot;http://localhost:8000/auth/callback&quot;, which is not under', $body);
+        assert_contains('WEB_PUBLIC_URL (&quot;https://clara.example.org:4444&quot;)', $body);
+        // Same host, default port 443 — not CLARA's 4444.
+        assert_contains('OAUTH2_1_POST_LOGOUT_REDIRECT_URI is set to &quot;https://clara.example.org/auth/logged-out&quot;', $body);
+    });
+
+    it('does not warn about an address under WEB_PUBLIC_URL, however its default port or case is written', function () use ($renderAuthSection): void {
+        $body = $renderAuthSection(oauth_config([
+            'WEB_PUBLIC_URL' => 'https://clara.example.org',
+            'OAUTH2_1_REDIRECT_URI' => 'HTTPS://Clara.Example.org:443/auth/callback',
+        ]));
+
+        assert_not_contains('which is not under', $body);
+    });
+
+    it('does not warn about an address left to its default', function () use ($renderAuthSection): void {
+        $body = $renderAuthSection(oauth_config(['WEB_PUBLIC_URL' => 'https://clara.example.org:4444']));
+
+        assert_contains('<code>https://clara.example.org:4444/auth/callback</code>', $body);
+        assert_not_contains('which is not under', $body);
+    });
+
     it('says nothing of the kind before a test, or after one the API refused', function () use ($testThenRender): void {
         sign_in(['is_admin' => 1]);
         $config = oauth_config();

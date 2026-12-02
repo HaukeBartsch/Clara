@@ -213,6 +213,7 @@ return [
     'admin.auth.started' => 'The API has loaded this provider ({setting}) and read its discovery document: the test at {time} reached the redirect to the provider. The sign-in itself is confirmed only by a test result.',
     'admin.auth.started.detail' => 'The browser was sent first to the provider\'s authorization endpoint',
     'admin.auth.started.redirect_uri' => 'The provider is to return it to the redirect URI',
+    'admin.auth.foreign_address' => '{setting} is set to "{address}", which is not under CLARA\'s public address WEB_PUBLIC_URL ("{public}"): scheme, host or port differ, so the provider would send the browser somewhere CLARA does not answer. Remove the setting to use the address shown above, or correct it; then restart the API, reload PHP-FPM and update the registration at the provider.',
     'admin.auth.redirect_uri_mismatch' => 'The API sent redirect URI "{api}" to the provider, but this page lists "{web}" to register. The API reads .env only when it starts: restart it and reload PHP-FPM, then run the test again.',
     'admin.auth.client_id_mismatch' => 'The API sent client ID "{api}" to the provider, but this page reads client ID "{web}" from .env. The API reads .env only when it starts: restart it and reload PHP-FPM, then run the test again.',
     'admin.auth.client_id' => 'Client ID',

@@ -195,6 +195,10 @@ final class ControlPanelController extends Controller
                 : Config::BACKCHANNEL_LOGOUT_PREFIX . 'idp' . $provider['index']),
             'backchannel_configured' => $provider['backchannel_logout_path'] !== '',
             'started' => Session::authTestStart($provider['index'], $provider['issuer']),
+            'foreign_addresses' => self::foreignAddresses($base, [
+                'OAUTH2_' . $provider['index'] . '_REDIRECT_URI' => $provider['redirect_uri'],
+                'OAUTH2_' . $provider['index'] . '_POST_LOGOUT_REDIRECT_URI' => $provider['post_logout_redirect_uri'],
+            ]),
         ], $this->config->oauthProviders);
         $servers = array_map(static fn (array $server): array => [
             'index' => $server['index'],
@@ -210,11 +214,45 @@ final class ControlPanelController extends Controller
         return $this->section('auth', 'admin/auth_test', 'admin.auth.title', [
             'regionLabel' => fn (string $code): string => Regions::label($this->i18n, $code),
             'singleSignOut' => $this->config->oidcSingleSignOut,
+            'webPublicUrl' => $base,
             'providers' => $providers,
             'servers' => $servers,
             'report' => $report,
             'error' => $error,
         ]);
+    }
+
+    /**
+     * The configured addresses whose scheme, host or port is not WEB_PUBLIC_URL's (REQ-AUTH-104):
+     * typically a development value such as http://localhost:8000 copied into a production .env.
+     * Unset addresses derive from WEB_PUBLIC_URL and are skipped.
+     *
+     * @param array<string, string> $settings setting name => configured value ('' = unset)
+     * @return array<string, string> the settings that point elsewhere, with their values
+     */
+    private static function foreignAddresses(string $base, array $settings): array
+    {
+        $public = self::origin($base);
+
+        return array_filter($settings, static fn (string $address): bool => $address !== ''
+            && self::origin($address) !== $public);
+    }
+
+    /** scheme://host:port with the scheme's default port written out, or '' for no absolute URL. */
+    private static function origin(string $url): string
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return '';
+        }
+        $scheme = strtolower($parts['scheme']);
+        $port = $parts['port'] ?? match ($scheme) {
+            'https' => 443,
+            'http' => 80,
+            default => 0,
+        };
+
+        return $scheme . '://' . strtolower($parts['host']) . ':' . $port;
     }
 
     /**

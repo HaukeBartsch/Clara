@@ -104,6 +104,15 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
                     </tbody>
                 </table>
             </div>
+            <?php foreach ($provider['foreign_addresses'] as $variable => $address): ?>
+                <div class="alert alert-warning small py-2" role="alert">
+                    <?= View::e($view->t('admin.auth.foreign_address', [
+                        'setting' => $variable,
+                        'address' => $address,
+                        'public' => $webPublicUrl,
+                    ])) ?>
+                </div>
+            <?php endforeach; ?>
             <p class="small text-body-secondary"><?= View::e($view->t($singleSignOut
                 ? 'admin.auth.register.sso_on'
                 : 'admin.auth.register.sso_off')) ?></p>
