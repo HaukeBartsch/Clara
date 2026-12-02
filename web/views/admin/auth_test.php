@@ -117,6 +117,19 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
                         <code><?= View::e($provider['started']['endpoint']) ?></code>,
                         <?= View::e($view->t('admin.auth.client_id')) ?> <code><?= View::e($provider['started']['client_id']) ?></code></div>
                 </div>
+                <?php if ($provider['started']['client_id'] !== $provider['client_id']): ?>
+                    <?php
+                    // The API reads .env once at startup, PHP on every request: an edit without
+                    // a restart leaves the two naming different clients (REQ-AUTH-102).
+                    ?>
+                    <div class="alert alert-warning small py-2" role="alert">
+                        <?= View::e($view->t('admin.auth.client_id_mismatch', [
+                            'api' => $provider['started']['client_id'],
+                            'web' => $provider['client_id'],
+                        ])) ?>
+                        <div class="mt-1"><code>systemctl restart clara-api &amp;&amp; systemctl reload php-fpm</code></div>
+                    </div>
+                <?php endif; ?>
             <?php endif; ?>
             <form method="post" action="/admin?action=test_oauth">
                 <?= $view->csrfField() ?>

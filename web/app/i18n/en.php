@@ -212,6 +212,7 @@ return [
     'admin.auth.test_oauth' => 'Sign in to test provider',
     'admin.auth.started' => 'The API has loaded this provider ({setting}) and read its discovery document: the test at {time} reached the redirect to the provider. The sign-in itself is confirmed only by a test result.',
     'admin.auth.started.detail' => 'Redirected to',
+    'admin.auth.client_id_mismatch' => 'The API sent client ID "{api}" to the provider, but this page reads client ID "{web}" from .env. The API reads .env only when it starts: restart it and reload PHP-FPM, then run the test again.',
     'admin.auth.client_id' => 'Client ID',
     'admin.auth.redirect_uri' => 'Redirect URI',
     'admin.auth.register.title' => 'Register at the identity provider',

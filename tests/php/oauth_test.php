@@ -189,6 +189,30 @@ describe('OAuth2 authorization code through the Go API (Sequence A)', function (
         assert_true(Session::authTestStart(1, 'https://other.example.org') === null, 'another issuer does not inherit it');
     });
 
+    it('warns when the API sent a different client ID than the web layer reads from .env', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/as/authorization.oauth2?client_id=stale-id&state=s',
+        ] + oauth_flow_response());
+
+        [, $body] = $testThenRender(oauth_config());
+
+        assert_contains('The API sent client ID &quot;stale-id&quot; to the provider, but this page reads client ID &quot;csms&quot;', $body);
+        assert_contains('systemctl restart clara-api &amp;&amp; systemctl reload php-fpm', $body);
+    });
+
+    it('does not warn when the API and the web layer name the same client ID', function () use ($testThenRender): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/as/authorization.oauth2?client_id=csms&state=s',
+        ] + oauth_flow_response());
+
+        [, $body] = $testThenRender(oauth_config());
+
+        assert_contains('The API has loaded this provider (OAUTH2_1)', $body);
+        assert_not_contains('The API sent client ID', $body);
+    });
+
     it('says nothing of the kind before a test, or after one the API refused', function () use ($testThenRender): void {
         sign_in(['is_admin' => 1]);
         $config = oauth_config();
