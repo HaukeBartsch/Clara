@@ -178,17 +178,7 @@ final class LoginController extends Controller
                 return Response::redirect('/login');
             }
 
-            try {
-                $report = $this->auth->completeOauthTest(
-                    $response['error'] === '' ? $response['code'] : '',
-                    $response['state']
-                );
-            } catch (ApiException $e) {
-                // No report came back at all, which is itself the finding: name the stage that
-                // produced nothing and the API's own code, rather than handing the administrator
-                // three zeroes and a shrug (REQ-AUTH-085).
-                $report = ['ok' => false, 'stage' => 'exchange', 'error' => $e->code()];
-            }
+            $report = $this->oauthTestReport($response);
             Session::setAuthTestReport(['kind' => 'oauth'] + $report);
 
             return Response::redirect('/admin?section=auth');
@@ -222,6 +212,62 @@ final class LoginController extends Controller
     }
 
     /**
+     * The Authentication Test's report for one return from the provider. A return that cannot
+     * continue is classified before any API call and named (REQ-AUTH-105): the provider's own
+     * error, an unredeemable form_post answer, a missing code, or another flow's state. The
+     * transaction is consumed in every case.
+     *
+     * @param array{code: string, state: string, error: string, error_description: string, handoff_invalid: bool} $response
+     * @return array<string, mixed>
+     */
+    private function oauthTestReport(array $response): array
+    {
+        $failed = static fn (string $reason, array $more = []): array
+            => ['ok' => false, 'stage' => 'authorization', 'error' => $reason] + $more;
+
+        if ($response['handoff_invalid'] || $response['error'] !== '') {
+            try {
+                $this->auth->completeOauthTest('', $response['state']);
+            } catch (ApiException) {
+                // Expected: the empty code consumes the transaction and is refused.
+            }
+            if ($response['handoff_invalid']) {
+                return $failed('handoff_invalid');
+            }
+            $error = self::rfc6749Text($response['error'], 64);
+            $this->logger->info('oauth provider test reported an error', ['error' => $error]);
+
+            return $failed('provider_error', [
+                'provider_error' => $error,
+                'provider_error_description' => self::rfc6749Text($response['error_description'], 300),
+            ]);
+        }
+
+        try {
+            return $this->auth->completeOauthTest($response['code'], $response['state']);
+        } catch (ApiException $e) {
+            $detail = $e->contextString('detail');
+            if ($e->code() === 'state_mismatch' && in_array($detail, ['state_differs', 'code_missing'], true)) {
+                return $failed($detail);
+            }
+
+            // No report came back at all, which is itself the finding: name the stage that
+            // produced nothing and the API's own code, rather than handing the administrator
+            // three zeroes and a shrug (REQ-AUTH-085).
+            return ['ok' => false, 'stage' => 'exchange', 'error' => $e->code()];
+        }
+    }
+
+    /**
+     * A provider-supplied `error` or `error_description` kept to the characters RFC 6749
+     * §4.1.2.1 allows (%x20-21 / %x23-5B / %x5D-7E) and cut to $max characters.
+     */
+    private static function rfc6749Text(string $value, int $max): string
+    {
+        return substr((string) preg_replace('/[^\x20\x21\x23-\x5B\x5D-\x7E]/', '', $value), 0, $max);
+    }
+
+    /**
      * The authorization response this callback answers (Sequence A step 3): from the query
      * for a provider answering with `query`, or — with `handoff` in the query — the one
      * POST /auth/callback parked for a provider answering with `form_post` (REQ-CFG-041).
@@ -230,7 +276,10 @@ final class LoginController extends Controller
      * form says the sign-in did not complete. The query's own code and state are ignored
      * beside a handle: one response, one source.
      *
-     * @return array{code: string, state: string, error: string}
+     * The `error_description` comes from the query only; a parked form_post answer carries
+     * none. `handoff_invalid` marks the unredeemed handle for the Authentication Test (REQ-AUTH-105).
+     *
+     * @return array{code: string, state: string, error: string, error_description: string, handoff_invalid: bool}
      */
     private function authorizationResponse(): array
     {
@@ -239,16 +288,18 @@ final class LoginController extends Controller
                 'code' => $this->request->query('code'),
                 'state' => $this->request->query('state'),
                 'error' => $this->request->query('error'),
+                'error_description' => $this->request->query('error_description'),
+                'handoff_invalid' => false,
             ];
         }
         $taken = (new OauthHandoff($this->config->sessionDir))->take($this->request->query('handoff'), time());
         if ($taken === null) {
             $this->logger->info('oauth form_post handoff not redeemed', []);
 
-            return ['code' => '', 'state' => '', 'error' => 'handoff_invalid'];
+            return ['code' => '', 'state' => '', 'error' => 'handoff_invalid', 'error_description' => '', 'handoff_invalid' => true];
         }
 
-        return $taken;
+        return $taken + ['error_description' => '', 'handoff_invalid' => false];
     }
 
     /**

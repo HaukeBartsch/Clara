@@ -118,10 +118,18 @@ final class Oauth
     private function takeTransaction(string $code, string $state, string $purpose): array
     {
         $txn = Session::takeOauthTransaction();
-        if ($txn === [] || ($txn['purpose'] ?? 'login') !== $purpose || $code === ''
-            || !hash_equals((string) $txn['state'], $state)) {
-            $this->logger->warn('oauth callback rejected', ['reason' => 'state_mismatch']);
-            throw new ApiException('state_mismatch', '', 401);
+        // One code for every caller (the login path's audit vocabulary), with the finer cause
+        // as context so the Authentication Test can say which it was (REQ-AUTH-105).
+        $detail = match (true) {
+            $txn === [] => 'no_transaction',
+            ($txn['purpose'] ?? 'login') !== $purpose => 'purpose_differs',
+            !hash_equals((string) $txn['state'], $state) => 'state_differs',
+            $code === '' => 'code_missing',
+            default => '',
+        };
+        if ($detail !== '') {
+            $this->logger->warn('oauth callback rejected', ['reason' => 'state_mismatch', 'detail' => $detail]);
+            throw new ApiException('state_mismatch', '', 401, ['detail' => $detail]);
         }
 
         return $txn;

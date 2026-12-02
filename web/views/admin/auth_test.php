@@ -194,12 +194,15 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
     // Stage and reason arrive as machine identifiers and are translated here. One this page
     // has never seen renders as itself rather than as a missing-string fault, because the API
     // and the web layer are deployed independently (REQ-AUTH-085).
-    $oauthStages = ['discovery', 'exchange', 'token_exchange', 'assertion'];
+    $oauthStages = ['authorization', 'discovery', 'exchange', 'token_exchange', 'assertion'];
     $oauthReasons = [
         'unknown_provider', 'provider_unavailable', 'provider_issuer_mismatch',
         'assertion_invalid', 'email_unverified', 'assurance_insufficient', 'nonce_mismatch',
         'state_mismatch', 'response_mode_unsupported',
+        'provider_error', 'handoff_invalid', 'code_missing', 'state_differs',
     ];
+    $providerError = (string) ($oauth['provider_error'] ?? '');
+    $providerErrorDescription = (string) ($oauth['provider_error_description'] ?? '');
     $oauthStage = (string) ($oauth['stage'] ?? '');
     $oauthReason = (string) ($oauth['error'] ?? '');
     $oauthClaimSets = [
@@ -225,6 +228,14 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
                                 ? $view->t('admin.auth.reason.' . $oauthReason)
                                 : $oauthReason) ?>
                         <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if ($providerError !== ''): ?>
+                    <?php // The provider's own words (REQ-AUTH-105): escaped, never interpreted. ?>
+                    <div class="small mt-1">
+                        <?= View::e($view->t('admin.auth.provider_error')) ?>
+                        <code><?= View::e($providerError) ?></code><?php if ($providerErrorDescription !== ''): ?>
+                            &mdash; <code><?= View::e($providerErrorDescription) ?></code><?php endif; ?>
                     </div>
                 <?php endif; ?>
             </div>

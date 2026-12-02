@@ -161,6 +161,49 @@ describe('OAuth2 authorization code through the Go API (Sequence A)', function (
         assert_same(0, api_calls_to('/api/v1/auth/login'));
     });
 
+    /** A provider test's return to the callback, then the section the browser is sent on to (REQ-AUTH-105). */
+    $returnFromTest = static function (array $query): string {
+        api_route('/api/v1/auth/oauth/start', oauth_flow_response());
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        $config = oauth_config();
+        sign_in(['is_admin' => 1]);
+        oauth_client($config)->begin($config->oauthProviders[0], '', 'auth_test');
+
+        $callback = router_for(http_request('GET', '/auth/callback', browser_headers(), [], $query), $config)->dispatch();
+        assert_same(302, $callback->status());
+        assert_true(!isset($_SESSION['_oauth_txn']), 'the callback transaction is single-use');
+        assert_same(0, api_calls_to('/api/v1/auth/oauth/test'));
+        queue_shell();
+
+        return router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config)->dispatch()->body();
+    };
+
+    it('shows the provider\'s own error and description when a test comes back with one', function () use ($returnFromTest): void {
+        $body = $returnFromTest([
+            'error' => 'invalid_request', 'state' => 'state-123',
+            'error_description' => "Invalid redirect_uri <b>x</b>\x01",
+        ]);
+
+        assert_contains('Provider answer', $body);
+        assert_contains('The provider returned an error instead of an authorization code', $body);
+        assert_contains('<code>invalid_request</code>', $body);
+        assert_contains('<code>Invalid redirect_uri &lt;b&gt;x&lt;/b&gt;</code>', $body, 'escaped, control characters dropped');
+        assert_not_contains('never completed as one flow', $body);
+    });
+
+    it('says the answer belongs to another flow when its state is not this test\'s', function () use ($returnFromTest): void {
+        $body = $returnFromTest(['code' => 'the-code', 'state' => 'state-from-another-tab']);
+
+        assert_contains('belongs to a different sign-in or test', $body);
+        assert_not_contains('the-code', $body);
+    });
+
+    it('says the provider came back without a code', function () use ($returnFromTest): void {
+        $body = $returnFromTest(['state' => 'state-123']);
+
+        assert_contains('without an authorization code or an error', $body);
+    });
+
     /** The provider's test button, then the section as the browser finds it when it comes back (REQ-AUTH-101). */
     $testThenRender = static function (Clara\Config $config): array {
         queue_shell();
