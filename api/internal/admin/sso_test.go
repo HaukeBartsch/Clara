@@ -142,7 +142,7 @@ func TestSSOFullCycle(t *testing.T) {
 		User      ssoUser `json:"user"`
 	}
 	e.decode(rec, &tok)
-	if tok.User.ID != u.ID || tok.User.Email != "ola@example.org" || tok.User.DisplayName != "User" {
+	if tok.User.ID != u.ID || strOf(tok.User.Email) != "ola@example.org" || tok.User.DisplayName != "User" {
 		t.Errorf("user = %+v", tok.User)
 	}
 	// The grant lives as long as the CLARA session could: sign-in + SESSION_LIFETIME.
@@ -156,7 +156,7 @@ func TestSSOFullCycle(t *testing.T) {
 		t.Errorf("sso_login details = %v", d)
 	}
 
-	if got := checkSSOGrant(t, e, tok.Grant); !got.Active || got.User.Email != u.Email {
+	if got := checkSSOGrant(t, e, tok.Grant); !got.Active || strOf(got.User.Email) != u.Email {
 		t.Fatalf("check after redemption = %+v, want active", got)
 	}
 

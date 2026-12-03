@@ -62,6 +62,16 @@ type OAuth2Provider struct {
 	// unread. It orders the project overview and grants nothing (REQ-AUTH-089).
 	RolesAttr string
 
+	// UsernameAttr names the claim carrying the account's username (OAUTH2_N_USERNAME_ATTR,
+	// REQ-CFG-044, REQ-AUTH-107). Empty — the default — derives the username from the
+	// address, which then stays required. Set, the address becomes optional: one that is
+	// absent or unattested is disregarded instead of refusing the sign-in.
+	UsernameAttr string
+	// LinkByUsername lets a first sign-in whose subject and address name no account take
+	// the existing account with the same username (OAUTH2_N_LINK_BY_USERNAME, REQ-AUTH-108).
+	// Only meaningful with UsernameAttr; the configuration check reports it as hardening.
+	LinkByUsername bool
+
 	// PostLogoutRedirectURI is CLARA's GET /auth/logged-out as registered at the provider
 	// (OAUTH2_N_POST_LOGOUT_REDIRECT_URI, REQ-CFG-036): sent as post_logout_redirect_uri when
 	// Sequence L1 sends the browser to the provider's end_session_endpoint (REQ-AUTH-097).
@@ -523,6 +533,25 @@ func Load() (*Config, error) {
 			p.RolesAttr = ""
 		}
 
+		// The username claim (REQ-CFG-044): one claim name, like the roles claim. Linking
+		// by it is an opt-in that needs the claim — without one there is no asserted
+		// username to link by, and a derived one never links (REQ-AUTH-108).
+		p.UsernameAttr = strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_USERNAME_ATTR", n)))
+		if strings.ContainsAny(p.UsernameAttr, " \t,") {
+			fail("OAUTH2_%d_USERNAME_ATTR: %q is not a single claim name (REQ-CFG-044)", n, p.UsernameAttr)
+			p.UsernameAttr = ""
+		}
+		switch raw := strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_LINK_BY_USERNAME", n))); raw {
+		case "", "0":
+		case "1":
+			p.LinkByUsername = true
+			if p.UsernameAttr == "" {
+				fail("OAUTH2_%d_LINK_BY_USERNAME=1 needs OAUTH2_%d_USERNAME_ATTR — a username derived from the address never links (REQ-CFG-044)", n, n)
+			}
+		default:
+			fail("OAUTH2_%d_LINK_BY_USERNAME: %q (want 0 or 1 — REQ-CFG-044)", n, raw)
+		}
+
 		p.PostLogoutRedirectURI = strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI", n)))
 		if p.PostLogoutRedirectURI != "" && !validClientURI(p.PostLogoutRedirectURI, production) {
 			fail("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI: %q (want an absolute https URL without a fragment; http only when APP_ENV=development — REQ-CFG-036)",
@@ -924,6 +953,8 @@ func (c *Config) Dump() []string {
 			fmt.Sprintf("OAUTH2_%d_NONCE_REQUIRED=%s (REQ-AUTH-079; 0 means unobserved, not satisfied)", p.N, boolStr(p.NonceRequired)),
 			fmt.Sprintf("OAUTH2_%d_MIN_ACR=%s (empty = no assurance gate, REQ-AUTH-081)", p.N, none(strings.Join(p.MinACR, ", "))),
 			fmt.Sprintf("OAUTH2_%d_ROLES_ATTR=%s (preferred-region roles, REQ-CFG-037)", p.N, none(p.RolesAttr)),
+			fmt.Sprintf("OAUTH2_%d_USERNAME_ATTR=%s (empty = derived from the address, REQ-CFG-044)", p.N, none(p.UsernameAttr)),
+			fmt.Sprintf("OAUTH2_%d_LINK_BY_USERNAME=%s (REQ-CFG-044)", p.N, boolStr(p.LinkByUsername)),
 			fmt.Sprintf("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI=%s (REQ-CFG-036)", p.N, none(p.PostLogoutRedirectURI)),
 			fmt.Sprintf("OAUTH2_%d_RESPONSE_MODE=%s (REQ-CFG-041)", p.N, p.ResponseMode),
 			fmt.Sprintf("OAUTH2_%d_SCOPES=%s (REQ-CFG-039)", p.N, strings.Join(p.Scopes, " ")),

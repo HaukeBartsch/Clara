@@ -137,14 +137,16 @@ final class LdapRace
 
             if ($outcome === 'ok' && $winner === null) {
                 $email = (string) ($result['email'] ?? '');
-                if ($email !== '') {
+                $username = (string) ($result['username'] ?? '');
+                if ($email !== '' || $username !== '') {
                     $winner = [
                         'provider' => (string) $sourceId,
+                        'username' => $username,
                         'email' => $email,
                         'display_name' => (string) ($result['display_name'] ?? ''),
                     ];
                 } else {
-                    // A bind that produced no address cannot name an account; recorded as
+                    // A bind that produced no identity cannot name an account; recorded as
                     // unreachable so it never reads as a wrong password.
                     $outcomes[(string) $sourceId] = 'unreachable';
                 }

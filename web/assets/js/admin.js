@@ -20,7 +20,7 @@
 //    is typed (`q`), once at least n characters are there and a quarter second after typing
 //    stops, and offers them in its <datalist> to pick from — the Members add form's enabled
 //    non-members, the Audits user filter's accounts. The suggestions only help: the form sends
-//    the address in the field, and the server resolves it.
+//    the username or address in the field, and the server resolves it.
 // 6. Typed confirmation (§6.5, REQ-UI-084): a field carrying data-clara-typed-confirm="<word>"
 //    keeps its form's submit button disabled until it holds exactly that word — deleting a
 //    project. The field's own required/pattern hold the submit without JavaScript, and the
@@ -98,7 +98,10 @@ async function suggestAccounts(field, list) {
     const rows = await fetchJson(url.pathname + url.search)
     // A later keystroke has asked again: its answer is the one to show.
     if (field.value.trim() !== q || !Array.isArray(rows)) return
-    list.replaceChildren(...rows.map((row) => el("option", { value: row.email }, row.display_name)))
+    // The username names the account; the address, when there is one, helps tell two
+    // people with the same name apart (§2.15).
+    list.replaceChildren(...rows.map((row) => el("option", { value: row.username || row.email },
+      row.email ? row.display_name + " · " + row.email : row.display_name)))
   } catch (error) {
     // No suggestions: the full address typed by hand still adds the member.
   }

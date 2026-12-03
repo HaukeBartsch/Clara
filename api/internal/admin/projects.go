@@ -464,6 +464,12 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	id, err := h.Store.CreateProjectTx(ctx, tx, p)
 	if err != nil {
+		// The name check above runs before the transaction; a concurrent create
+		// with the same name that commits in between is refused here by the index.
+		if db.IsUniqueViolation(err) {
+			errConflict(w, "project name '"+body.ProjectName+"' already exists")
+			return
+		}
 		errInternal(w)
 		return
 	}

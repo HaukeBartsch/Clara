@@ -56,11 +56,19 @@ func (h *Handler) exportAudit(w http.ResponseWriter, r *http.Request) {
 // shape — wider than the listing's JSON on purpose, the file is the archive.
 func auditColumns(table string) (header []string, selectSQL string) {
 	if table == "views" {
-		return []string{"id", "created_at", "user_id", "email", "token", "project_id", "record_ids", "instruments"},
-			`SELECT id, created_at, user_id, email, token, project_id, record_ids, instruments FROM audit_record_views`
+		return []string{"id", "created_at", "user_id", "username", "email", "token", "project_id", "record_ids", "instruments"},
+			`SELECT id, created_at, user_id, ` + auditUsernameColumn("audit_record_views") + `, email, token, project_id, record_ids, instruments FROM audit_record_views`
 	}
-	return []string{"id", "created_at", "source", "user_id", "email", "token", "project_id", "arm_num", "role", "target_record", "event_type", "details"},
-		`SELECT id, created_at, source, user_id, email, token, project_id, arm_num, role, target_record, event_type, details FROM audit_events`
+	return []string{"id", "created_at", "source", "user_id", "username", "email", "token", "project_id", "arm_num", "role", "target_record", "event_type", "details"},
+		`SELECT id, created_at, source, user_id, ` + auditUsernameColumn("audit_events") + `, email, token, project_id, arm_num, role, target_record, event_type, details FROM audit_events`
+}
+
+// auditUsernameColumn is the acting account's current username, joined from users by
+// user_id (§4.23): not a stored audit column, so an entry written before a rename shows
+// the new name. A correlated subquery rather than a JOIN keeps the filters' unqualified
+// column names (id, created_at, email) pointing at the audit table.
+func auditUsernameColumn(table string) string {
+	return `(SELECT u.username FROM users u WHERE u.id = ` + table + `.user_id)`
 }
 
 // scanAuditCells renders one row into its CSV cells. Every cell passes formula
@@ -72,17 +80,18 @@ func scanAuditCells(scan func(dest ...any) error, table string) ([]string, error
 			id       int64
 			created  any
 			userID   sql.NullInt64
+			username sql.NullString
 			email    sql.NullString
 			token    sql.NullString
 			project  int64
 			recordID sql.NullString
 			instrs   sql.NullString
 		)
-		if err := scan(&id, &created, &userID, &email, &token, &project, &recordID, &instrs); err != nil {
+		if err := scan(&id, &created, &userID, &username, &email, &token, &project, &recordID, &instrs); err != nil {
 			return nil, err
 		}
 		cells := []string{strconv.FormatInt(id, 10), normDatetime(created), nullIntCell(userID),
-			email.String, token.String, strconv.FormatInt(project, 10), recordID.String, instrs.String}
+			username.String, email.String, token.String, strconv.FormatInt(project, 10), recordID.String, instrs.String}
 		return neutralizeRow(cells), nil
 	}
 	var (
@@ -90,6 +99,7 @@ func scanAuditCells(scan func(dest ...any) error, table string) ([]string, error
 		created  any
 		source   string
 		userID   sql.NullInt64
+		username sql.NullString
 		email    sql.NullString
 		token    sql.NullString
 		project  sql.NullInt64
@@ -99,12 +109,12 @@ func scanAuditCells(scan func(dest ...any) error, table string) ([]string, error
 		eventTyp string
 		details  sql.NullString
 	)
-	if err := scan(&id, &created, &source, &userID, &email, &token, &project,
+	if err := scan(&id, &created, &source, &userID, &username, &email, &token, &project,
 		&armNum, &role, &target, &eventTyp, &details); err != nil {
 		return nil, err
 	}
 	cells := []string{strconv.FormatInt(id, 10), normDatetime(created), source, nullIntCell(userID),
-		email.String, token.String, nullIntCell(project), nullIntCell(armNum), role.String,
+		username.String, email.String, token.String, nullIntCell(project), nullIntCell(armNum), role.String,
 		target.String, eventTyp, details.String}
 	return neutralizeRow(cells), nil
 }

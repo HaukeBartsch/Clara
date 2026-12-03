@@ -349,14 +349,14 @@ describe('login — the local credential path (Sequences F + C)', function (): v
 
         // PHP holds no user list: expanding a login name into the address it stands for is
         // the API's decision, so nothing here may reshape or refuse the value en route.
-        assert_same('researcher', api_request_body('/auth/verify-password')['email']);
+        assert_same('researcher', api_request_body('/auth/verify-password')['identifier']);
 
         // The field has to stay one that takes a username. As type="email" it was the
         // browser that decided, before the form could be submitted at all.
         preg_match('/<input[^>]*id="login-email"[^>]*>/s', $response->body(), $field);
         assert_true($field !== [], 'a rejected attempt re-renders the credential field');
         assert_contains('type="text"', $field[0]);
-        assert_contains('E-mail address or username', $response->body());
+        assert_contains('Username or e-mail', $response->body());
     });
 
     it('names the account state when the account is disabled, not a password failure', function (): void {

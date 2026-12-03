@@ -2,7 +2,10 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
+	"strings"
 
 	"csms/api/internal/migrations"
 )
@@ -65,13 +68,74 @@ func (s *Store) appliedVersions(ctx context.Context) (map[int]bool, error) {
 // version on success. A failure aborts the transaction and leaves the
 // version unrecorded (REQ-DB-003 idempotency).
 func (s *Store) applyMigration(ctx context.Context, version int, sqlText, name string) error {
+	if s.Dialect == DialectSQLite && strings.HasPrefix(sqlText, sqliteForeignKeysOff) {
+		return s.applyWithoutForeignKeys(ctx, version, sqlText, name)
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin migration %s: %w", name, err)
+	}
+	return s.runMigrationTx(ctx, tx, version, sqlText, name)
+}
+
+// sqliteForeignKeysOff marks a SQLite migration that rebuilds a table other tables
+// reference (Database_Schema_Design.md §10). With foreign keys on, its DROP TABLE
+// would cascade into every referencing table, and the pragma cannot be changed
+// inside a transaction — so the runner sets it on one connection before BEGIN.
+const sqliteForeignKeysOff = "-- clara:sqlite-foreign-keys-off"
+
+// applyWithoutForeignKeys runs a marked SQLite migration on one pooled connection
+// with foreign keys off, refuses to commit unless PRAGMA foreign_key_check finds
+// nothing, and turns the pragma back on before the connection returns to the pool:
+// every other connection keeps the DSN's foreign_keys(1), and so must this one.
+func (s *Store) applyWithoutForeignKeys(ctx context.Context, version int, sqlText, name string) (err error) {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connection for migration %s: %w", name, err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return fmt.Errorf("foreign keys off for migration %s: %w", name, err)
+	}
+	defer func() {
+		if _, onErr := conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`); onErr != nil {
+			// A connection left without enforcement must not serve another request.
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			if err == nil {
+				err = fmt.Errorf("foreign keys back on after migration %s: %w", name, onErr)
+			}
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin migration %s: %w", name, err)
 	}
 	if _, err := tx.ExecContext(ctx, sqlText); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("apply migration %s (v%d): %w", name, version, err)
+	}
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("foreign key check for migration %s: %w", name, err)
+	}
+	violated := rows.Next()
+	_ = rows.Close()
+	if violated {
+		_ = tx.Rollback()
+		return fmt.Errorf("apply migration %s (v%d): foreign key check failed", name, version)
+	}
+	return s.runMigrationTx(ctx, tx, version, "", name)
+}
+
+// runMigrationTx executes sqlText (when not empty) in tx, records the version and
+// commits; any failure rolls the transaction back.
+func (s *Store) runMigrationTx(ctx context.Context, tx *sql.Tx, version int, sqlText, name string) error {
+	if sqlText != "" {
+		if _, err := tx.ExecContext(ctx, sqlText); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration %s (v%d): %w", name, version, err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO schema_version (version, applied_at) VALUES (?, ?)`, version, nowUTC()); err != nil {

@@ -534,7 +534,7 @@
         "summary": "Side-effect-free password verify for the named-source credential race (§4.3, REQ-API-123, DEV-API-17)",
         "description": "Runs the login endpoint's hash check and account-active rule only — no `last_login_at`/`auth_source` write, no audit event, no user object; login finalizes exactly once through `/api/v1/auth/login`. Pre-authentication: service token only. For an account a second factor still guards, the `ok` answer carries the `first_factor` handle (5 minutes, bound to one user id) that the challenge's second login call presents in place of the password (REQ-API-131).",
         "security": [ { "InternalServiceToken": [] } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["email", "password"], "additionalProperties": false, "properties": { "email": { "type": "string", "format": "email" }, "password": { "type": "string", "writeOnly": true } } } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["identifier", "password"], "additionalProperties": false, "properties": { "identifier": { "type": "string", "description": "A username, or an address when it contains `@` (§2.15)." }, "email": { "type": "string", "deprecated": true, "description": "Pre-0026 name of `identifier`." }, "password": { "type": "string", "writeOnly": true } } } } } },
         "responses": {
           "200": {
             "description": "`status` ∈ `ok | bad_password | account_disabled | account_expired`. `first_factor` and `expires_in` appear only on `ok` for an account a second factor still guards.",
@@ -719,12 +719,12 @@
         "summary": "Search users, one page (REQ-API-186)",
         "description": "Requires `is_admin` (403 `forbidden` otherwise). One page of the accounts the filters select, in a stable order, and how many they select in all — the Control Panel's user list and the project members page's account search. `GET /api/v1/users` still answers every account. An unknown filter value is 400 `invalid_request`.",
         "parameters": [
-          { "name": "q", "in": "query", "description": "Substring of the address or the display name, ignoring ASCII case; `%` and `_` are literal. At most 200 bytes.", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "q", "in": "query", "description": "Substring of the username, the address or the display name, ignoring case; `%` and `_` are literal. At most 200 bytes.", "schema": { "type": "string", "maxLength": 200 } },
           { "name": "source", "in": "query", "description": "Only accounts whose last sign-in used this source.", "schema": { "type": "string", "enum": ["local", "ldap", "oauth2"] } },
           { "name": "projects", "in": "query", "description": "`none`: only accounts that belong to no project.", "schema": { "type": "string", "enum": ["none"] } },
           { "name": "not_in_project", "in": "query", "description": "Only accounts that are not members of this project.", "schema": { "type": "integer", "minimum": 1 } },
           { "name": "enabled", "in": "query", "description": "`1`: only enabled accounts.", "schema": { "type": "string", "enum": ["1"] } },
-          { "name": "sort", "in": "query", "description": "`email` (default), or `created` — newest first.", "schema": { "type": "string", "enum": ["email", "created"] } },
+          { "name": "sort", "in": "query", "description": "`username` (default), `email` — accounts without an address last — or `created` — newest first.", "schema": { "type": "string", "enum": ["username", "email", "created"] } },
           { "name": "limit", "in": "query", "description": "Page size; default 50, at most 200.", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
           { "name": "offset", "in": "query", "description": "Accounts to skip; default 0.", "schema": { "type": "integer", "minimum": 0, "maximum": 1000000 } }
         ],
@@ -2989,10 +2989,11 @@
       "User": {
         "type": "object",
         "description": "The user object (§4.3), returned by login and every user endpoint.",
-        "required": ["id", "email", "display_name", "enabled", "is_admin", "auth_source", "ui_language", "status", "tfa_method", "session_epoch"],
+        "required": ["id", "username", "email", "display_name", "enabled", "is_admin", "auth_source", "ui_language", "status", "tfa_method", "session_epoch"],
         "properties": {
           "id": { "type": "integer", "format": "int64" },
-          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string", "maxLength": 64, "description": "The account's identifier (REQ-AUTH-106); unique ignoring letter case." },
+          "email": { "type": ["string", "null"], "format": "email", "description": "`null` for an account without an address (REQ-DB-058)." },
           "display_name": { "type": "string" },
           "enabled": { "type": "boolean" },
           "is_admin": { "type": "boolean" },
@@ -3039,9 +3040,9 @@
       },
       "SSOUser": {
         "type": "object",
-        "required": ["id", "email", "display_name"],
-        "description": "The identity a registered client receives (REQ-AUTH-004: the address is the identity).",
-        "properties": { "id": { "type": "integer" }, "email": { "type": "string", "format": "email" }, "display_name": { "type": "string" } }
+        "required": ["id", "username", "email", "display_name"],
+        "description": "The identity a registered client receives (REQ-AUTH-106: the username names the account; the address is `null` without one).",
+        "properties": { "id": { "type": "integer" }, "username": { "type": "string" }, "email": { "type": ["string", "null"], "format": "email" }, "display_name": { "type": "string" } }
       },
       "SSOGrantResponse": {
         "type": "object",
@@ -3057,7 +3058,9 @@
         "required": ["source"],
         "additionalProperties": false,
         "properties": {
-          "email": { "type": "string", "format": "email", "description": "Required for `ldap` and `local`. Never used as the identity on `oauth2`, where the verified ID token supplies it." },
+          "identifier": { "type": "string", "description": "`local` (and every call carrying `attempts`): what the credential form was given — a username, or an address when it contains `@` (REQ-AUTH-087, §2.15)." },
+          "username": { "type": "string", "description": "`ldap`: the entry's `UID_ATTR` value; when it is not a valid username the username is derived from `email` (REQ-AUTH-107)." },
+          "email": { "type": "string", "description": "`ldap`: the entry's `EMAIL_ATTR` value, optional. Accepted as the identifier of a pre-0026 `local` body. Never used as the identity on `oauth2`, where the verified ID token supplies it." },
           "source": { "type": "string", "enum": ["oauth2", "ldap", "local"] },
           "provider": { "type": "string", "description": "`oauth2`: the configured issuer; `ldap`: the LDAP source id (`ldap-N`)." },
           "authorization_code": { "type": "string", "writeOnly": true, "description": "`oauth2` only: the code from the provider's callback; the API redeems it (REQ-AUTH-086)." },
@@ -3082,9 +3085,10 @@
       },
       "CreateUserRequest": {
         "type": "object",
-        "required": ["email"],
+        "required": ["username"],
         "properties": {
-          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string", "maxLength": 64, "description": "Required: 1–64 characters, no `@`, whitespace or control characters; unique ignoring case (REQ-AUTH-106)." },
+          "email": { "type": "string", "format": "email", "description": "Optional; unique ignoring case." },
           "display_name": { "type": "string" },
           "valid_days": { "type": "integer", "minimum": 0, "description": "≥ 0; `0` = indefinite (REQ-AUTH-052)." },
           "password": { "type": "string", "writeOnly": true, "description": "Optional — stored only as an argon2id hash (REQ-AUTH-050), never returned or logged." }
@@ -3098,7 +3102,9 @@
           "enabled": { "type": "boolean" },
           "is_admin": { "type": "boolean" },
           "valid_days": { "type": "integer", "minimum": 0, "description": "Re-sets valid_until; `0` → NULL = indefinite." },
-          "password": { "type": "string", "writeOnly": true, "description": "Set/reset the local hash; an empty string clears it (REQ-AUTH-036)." }
+          "password": { "type": "string", "writeOnly": true, "description": "Set/reset the local hash; an empty string clears it (REQ-AUTH-036)." },
+          "username": { "type": "string", "maxLength": 64, "description": "Renames the account; held by another account → 409 (REQ-API-191)." },
+          "email": { "type": ["string", "null"], "format": "email", "description": "Changes the address; `null` or empty removes it — 409 while the account's second factor is `email` (REQ-API-191, REQ-AUTH-109)." }
         }
       },
       "TfaState": {
@@ -3132,10 +3138,11 @@
       },
       "Member": {
         "type": "object",
-        "required": ["user_id", "email", "display_name", "role", "token_present", "enabled"],
+        "required": ["user_id", "username", "email", "display_name", "role", "token_present", "enabled"],
         "properties": {
           "user_id": { "type": "integer", "format": "int64" },
-          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string" },
+          "email": { "type": ["string", "null"], "format": "email" },
           "display_name": { "type": "string" },
           "role": { "type": ["string", "null"], "description": "`null` for a role-less member (full permissions, REQ-AUTH-022)." },
           "token_present": { "type": "boolean", "description": "Existence without revealing the value (REQ-API-005)." },
@@ -3147,11 +3154,12 @@
       },
       "MemberWithToken": {
         "type": "object",
-        "required": ["user_id", "email", "display_name", "role", "token"],
+        "required": ["user_id", "username", "email", "display_name", "role", "token"],
         "description": "The token value appears only in the add/rotation response — never in logs (REQ-API-005) and never in audit details.",
         "properties": {
           "user_id": { "type": "integer", "format": "int64" },
-          "email": { "type": "string", "format": "email" },
+          "username": { "type": "string" },
+          "email": { "type": ["string", "null"], "format": "email" },
           "display_name": { "type": "string" },
           "role": { "type": ["string", "null"] },
           "token": { "type": "string", "format": "uuid" }

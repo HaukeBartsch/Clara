@@ -334,7 +334,7 @@ Things to know about the values:
 | `SESSION_COOKIE_SECURE=1` | Session cookies are sent over HTTPS only. That is why nginx must terminate TLS. With `APP_ENV=production` the web layer refuses to start with `0`. The cookie is then named `__Host-csms_session`: a browser accepts it only from this exact host over HTTPS. |
 | `SESSION_IDLE_TIMEOUT`, `SESSION_LIFETIME` | A session ends after 30 minutes without a request, and 8 hours after sign-in however active it was. Users who fill in long forms may need a longer idle timeout; `0` turns it off. |
 | `SESSION_ROTATE_INTERVAL` | Every 15 minutes a signed-in session gets a new id. If an old id is used again more than 60 seconds later, the session was copied: every session of that account ends, and the audit log records `session_replay_detected`. |
-| `DB_HOST=127.0.0.1` | Must match the database account's host part `'clara'@'127.0.0.1'` (section 8). |
+| `DB_HOST=127.0.0.1` | Must match the database account's host part `'clara'@'127.0.0.1'` (section 8). If MariaDB runs on another server, see section 8.3. |
 
 The format is plain `KEY=VALUE`: no `export`, no comment after a value, and quotes are optional. Variables set in the process environment override the file (REQ-CFG-002). The complete variable list, with every optional key, is in `/opt/clara/.env.example` and [System_Configuration_Design.md](Design/System_Configuration_Design.md) §3.
 
@@ -417,6 +417,39 @@ unset DB_PASSWORD
 ```
 
 The full grant exists only for the first start, which creates the schema. Section 9 narrows it.
+
+### 8.3 MariaDB on a separate host
+
+Sections 8.1, 8.2 and 9.2 assume that the API and MariaDB share one host, as in section 1. If MariaDB runs on its own server, those settings make it unreachable: with `bind-address = 127.0.0.1` MariaDB accepts TCP connections only from the database server itself, and the API stops at startup with
+
+```
+ping database (mariadb): dial tcp 10.0.0.20:3306: connect: connection refused
+```
+
+The examples below use `10.0.0.20` for the database server and `10.0.0.10` for the CLARA server. Replace both with your addresses.
+
+1. **Listen address** (database server). In `/etc/my.cnf.d/clara.cnf`, set `bind-address = 10.0.0.20`, the server's own address on the network CLARA uses. Do not use `0.0.0.0`. Then run `systemctl restart mariadb`. Afterwards, `ss -ltn | grep 3306` shows `10.0.0.20:3306`. Root still connects through the local socket, so `clara-db-grants` and `clara-backup` keep working.
+2. **Firewall** (database server). Open port 3306 to the CLARA server only, not to everyone (`--add-port`):
+
+   ```bash
+   firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.10/32" port port="3306" protocol="tcp" accept'
+   firewall-cmd --reload
+   ```
+
+3. **Database account** (database server). The account's host part is the CLARA server's address. Run section 8.2 on the database server with `10.0.0.10` in place of `127.0.0.1`. That server has no `/opt/clara/.env`, so enter the password with `read -rs DB_PASSWORD` instead of the `grep` line. In `/usr/local/sbin/clara-db-grants` (section 9.2), set `host=10.0.0.10`. Install the helper on the database server, because it connects through the root socket. Steps 1 and 4 of every upgrade (section 15.4) therefore run there, and the rest run on the CLARA server.
+4. **`.env`** (CLARA server). Set `DB_HOST=10.0.0.20`.
+5. **Backups** (both servers). Install `clara-backup` (section 15.2) on the database server, without its `cp` line. Back up `/opt/clara/.env` on the CLARA server. A restore (section 15.3) stops and starts `clara-api` on the CLARA server and runs the database commands on the database server.
+
+The API connects to MariaDB without TLS, so passwords and study data cross the network unencrypted. Keep both servers on a private network segment.
+
+Check from the CLARA server (the `mariadb` command needs the `MariaDB-client` package):
+
+```bash
+nc -zv 10.0.0.20 3306                                          # … succeeded
+mariadb -h 10.0.0.20 -u clara -p -e "SELECT CURRENT_USER()"    # clara@10.0.0.10
+```
+
+In Control Panel → Configuration Check, **Database listen address** reports the non-loopback address. On a separate database server this is expected. What matters is that only the CLARA server can reach port 3306 (step 2).
 
 ---
 
@@ -843,7 +876,7 @@ with `CLARA_DEPLOY_URL` and name the server with `CLARA_PROXY_KIND=nginx|apache`
 
 ## 12. Firewall
 
-Open only CLARA's HTTPS port, 4444. Ports 8080 (API) and 3306 (MariaDB) stay closed. Ports 80 and 443
+Open only CLARA's HTTPS port, 4444. Ports 8080 (API) and 3306 (MariaDB) stay closed. A separate database server opens 3306 to the CLARA server only (section 8.3). Ports 80 and 443
 are not CLARA's; open them only for other sites on the host.
 
 ```bash
@@ -899,8 +932,8 @@ All of these are `.env` settings. Restart afterwards (`systemctl restart clara-a
 
 | Feature | Variables | Notes |
 |---|---|---|
-| OAuth2 / OpenID Connect (up to 3) | `OAUTH2_n_ISSUER`, `OAUTH2_n_CLIENT_ID`, `OAUTH2_n_CLIENT_SECRET`, `OAUTH2_n_EMAIL_ATTR`, `OAUTH2_n_NAMES`, `OAUTH2_n_ROLES_ATTR` | Register the redirect URI `https://clara.example.org:4444/auth/callback` with the provider. It defaults to `WEB_PUBLIC_URL` + `/auth/callback`; Control Panel → **Authentication Test** lists it with the other addresses to register (§14.3). If the provider must post the sign-in back instead of redirecting (some PingFederate policies), set `OAUTH2_n_RESPONSE_MODE=form_post`; the same address is used, and the Authentication Test says so when the provider does not offer it. A person's first sign-in through the provider creates their CLARA account (not an administrator, in no project), named from the `name` claim or `given_name` and `family_name`. Anyone the provider lets in therefore gets an account: find them in Control Panel → Users with the source filter and **In no project**, and disable the ones that should not be there. |
-| LDAP (up to 3) | `LDAP_SERVER_n_URL`, `LDAP_SERVER_n_SEARCH_BASE`, `LDAP_SERVER_n_BIND_DN`, `LDAP_SERVER_n_BIND_PASSWORD`, `…_UID_ATTR`, `…_EMAIL_ATTR`, `…_NAME_ATTR`, `…_NAMES` | Prefer `ldaps://`. Trust the directory's CA by copying it to `/etc/pki/ca-trust/source/anchors/` and running `update-ca-trust`. All directories under one login name are tried in parallel. A person's first directory sign-in creates their CLARA account (not an administrator, in no project); they see the "No projects yet" page until an administrator adds them to a project. |
+| OAuth2 / OpenID Connect (up to 3) | `OAUTH2_n_ISSUER`, `OAUTH2_n_CLIENT_ID`, `OAUTH2_n_CLIENT_SECRET`, `OAUTH2_n_EMAIL_ATTR`, `OAUTH2_n_USERNAME_ATTR`, `OAUTH2_n_NAMES`, `OAUTH2_n_ROLES_ATTR` | Register the redirect URI `https://clara.example.org:4444/auth/callback` with the provider. It defaults to `WEB_PUBLIC_URL` + `/auth/callback`; Control Panel → **Authentication Test** lists it with the other addresses to register (§14.3). If the provider must post the sign-in back instead of redirecting (some PingFederate policies), set `OAUTH2_n_RESPONSE_MODE=form_post`; the same address is used, and the Authentication Test says so when the provider does not offer it. A person's first sign-in through the provider creates their CLARA account (not an administrator, in no project), named from the `name` claim or `given_name` and `family_name`. Anyone the provider lets in therefore gets an account: find them in Control Panel → Users with the source filter and **In no project**, and disable the ones that should not be there. |
+| LDAP (up to 3) | `LDAP_SERVER_n_URL`, `LDAP_SERVER_n_SEARCH_BASE`, `LDAP_SERVER_n_BIND_DN`, `LDAP_SERVER_n_BIND_PASSWORD`, `…_UID_ATTR`, `…_EMAIL_ATTR`, `…_NAME_ATTR`, `…_NAMES` | Prefer `ldaps://`. Trust the directory's CA by copying it to `/etc/pki/ca-trust/source/anchors/` and running `update-ca-trust`. All directories under one login name are tried in parallel. The `UID_ATTR` value is the account's username; the address is optional. A person's first directory sign-in creates their CLARA account (not an administrator, in no project); they see the "No projects yet" page until an administrator adds them to a project. A local account whose username equals the directory username *is* that person's account: create local accounts with the person's directory username, or the directory sign-in lands in someone else's account. |
 | Login-page names | `LOCAL_LOGIN_NAMES`, `OAUTH2_n_NAMES`, `LDAP_SERVER_n_NAMES` | Comma-separated names users pick on the login page (REQ-CFG-032). Leave them all unset for one implicit default. |
 | Email (login codes, invitations, password resets) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls`/`tls`/`none`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `OTP_MAIL_FROM` | Without `SMTP_HOST` the email methods are unavailable. `OTP_MAIL_FROM` is required once `SMTP_HOST` is set. |
 | Mandatory two-factor | `AUTH_REQUIRE_2FA=1` | Local and LDAP accounts must enroll (TOTP or email code) after their password step. |
@@ -911,6 +944,10 @@ All of these are `.env` settings. Restart afterwards (`systemctl restart clara-a
 | Rate limiting | *(no variable)* | Enable it and set the thresholds in the administration interface (system settings). It is off by default. |
 
 `ADMIN_BOOTSTRAP_PASSWORD` may be left empty once at least one OAuth2 provider or LDAP server is configured.
+
+**Usernames and addresses.** Every account has a username; the e-mail address is optional. People sign in with either one. Invitations, password resets and e-mail login codes need an address, so an account without one gets its password from an administrator and uses an authenticator app for two-factor. Change a username or address in Control Panel → Users → **Manage**; nothing a provider or directory sends later changes them.
+
+**A provider that releases no e-mail address.** By default an OAuth2 sign-in needs a verified address, and the username is the part before the `@`. If the provider releases only the login name, set `OAUTH2_n_USERNAME_ATTR` to the claim that carries it — for a PingFederate that puts the login name in `sub`, that is `sub`. Accounts are then created without an address unless the provider releases a verified one. `OAUTH2_n_LINK_BY_USERNAME=1` additionally lets a first provider sign-in take an existing account with the same username, such as a local account created before the provider was configured. The Configuration Check reports it as a hardening finding: it trusts the provider to name the same person as that account. Use **Authentication Test** to see which claim carries the login name before you set either variable.
 
 **Preferred region from provider roles (optional).** Each user has a preferred region, and the project overview lists that region's projects first. Users can choose it on their account page. Without a choice, it comes from the provider's roles at sign-in:
 
@@ -1101,6 +1138,8 @@ rm -rf /opt/clara/bin.previous /opt/clara/web.previous /opt/clara/stress.previou
 
 **Rollback:** stop `clara-api`, move `bin.previous`, `web.previous` and (where present) `stress.previous` back, restore the backup from step 0 (section 15.3), then start again.
 
+**Upgrading to a release with usernames (schema version 26).** The migration gives every account a username: the part of its address before the `@`, lower-cased. When several addresses share that part, the oldest account keeps it and the others get `-2`, `-3`, … in creation order — tell those people their new username, or rename them in Control Panel → Users. Addresses are kept. The migration stops if a generated name such as `kari-2` is already another account's local part (on a development SQLite database, also when two addresses differ only in capitals). `journalctl -u clara-api` then shows `apply migration 0026_username.sql` with the duplicate value. Change one of the two addresses in the database (`UPDATE users SET email = '…' WHERE id = …;` as the `clara` account), then start `clara-api` again; the migration recomputes every username on that run. Afterwards, sign-in accepts the username or the full address.
+
 If you skip step 1, a migration that needs more than the runtime rights stops the API at startup with `apply migration …: … command denied`. Run `clara-db-grants install` and continue with step 3. Always run step 4, even when startup succeeded: only step 4 gives tables created by new migrations their `UPDATE`/`DELETE` grants.
 
 ### 15.5 Audit tables
@@ -1114,7 +1153,8 @@ Each audit table has one partition per year (`p2026`, `p2027`, …). The API cre
 | Symptom | Likely cause and fix |
 |---|---|
 | `clara-api` exits right after start | `journalctl -u clara-api`: after `configuration invalid:` every bad variable is listed, e.g. a development default for `INTERNAL_SERVICE_TOKEN`/`ANON_SALT` with `APP_ENV=production`, or a bootstrap password under 12 characters. |
-| `ping database (mariadb): … Access denied` | `DB_PASSWORD` differs from the account's password, or `DB_HOST` is not `127.0.0.1` (the account is `'clara'@'127.0.0.1'`). |
+| `ping database (mariadb): … connection refused` | Nothing accepts connections at `DB_HOST:DB_PORT`. Either MariaDB is down (`systemctl status mariadb`), or it listens on another address. A remote database server with `bind-address = 127.0.0.1` is the usual cause (section 8.3). Run `nc -zv <DB_HOST> 3306`, first on the database server and then on the CLARA server. |
+| `ping database (mariadb): … Access denied` | `DB_PASSWORD` differs from the account's password, or the account's host part does not match the address the API connects from (`'clara'@'127.0.0.1'` on one host, the CLARA server's address with a separate database server, section 8.3). |
 | `apply migration …: … command denied` | Upgrade without `clara-db-grants install` (section 15.4). |
 | Browser shows "The web application is misconfigured" | The web layer refused its configuration. The reason is in `/var/log/php-fpm/error.log` (`"configuration refused startup"`). Common causes: `.env` not readable by `clara` (mode/owner or SELinux label), or `SESSION_DIR` not writable. |
 | `502 Bad Gateway` on pages | PHP-FPM is not running, or the socket is not `/var/run/php-fpm/clara.sock`. Check `systemctl status php-fpm`. |
@@ -1136,7 +1176,7 @@ Control Panel → **Configuration Check** verifies most of these items automatic
 - [ ] `APP_ENV=production`; all four secrets are random and unique to this installation.
 - [ ] `/opt/clara/.env` is `root:clara 0640`; the code under `/opt/clara` is owned by root.
 - [ ] `clara-db-grants runtime` has been applied, and `clara-api` restarted after it.
-- [ ] MariaDB listens on `127.0.0.1` only; `mariadb-secure-installation` has been run.
+- [ ] MariaDB listens on `127.0.0.1` only. A separate database server listens on its own address and opens port 3306 to the CLARA server only (section 8.3). `mariadb-secure-installation` has been run.
 - [ ] Only port 4444 is open for CLARA; `/api/v1/*`, `/docs`, `/healthz` return 404 from outside (section 13.1).
 - [ ] A trusted TLS certificate is installed; CLARA answers HTTPS on port 4444 and nothing else.
 - [ ] SELinux is enforcing.

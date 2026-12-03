@@ -40,7 +40,8 @@ func (h *Handler) registerMembers(mux *http.ServeMux) {
 // group" is a value, not an absent field (REQ-AUTH-044).
 type memberObject struct {
 	UserID        int64   `json:"user_id"`
-	Email         string  `json:"email"`
+	Username      string  `json:"username"`
+	Email         *string `json:"email"` // null without an address
 	DisplayName   string  `json:"display_name"`
 	Role          *string `json:"role"`
 	TokenPresent  bool    `json:"token_present"`
@@ -53,7 +54,8 @@ type memberObject struct {
 // value appears (REQ-API-055); never logged, never in audit details.
 type memberWithToken struct {
 	UserID      int64   `json:"user_id"`
-	Email       string  `json:"email"`
+	Username    string  `json:"username"`
+	Email       *string `json:"email"` // null without an address
 	DisplayName string  `json:"display_name"`
 	Role        *string `json:"role"`
 	Token       string  `json:"token"`
@@ -140,7 +142,7 @@ func (h *Handler) listMembers(w http.ResponseWriter, r *http.Request) {
 			set = memberGroupSet{groups: []int64{}}
 		}
 		out = append(out, memberObject{
-			UserID: u.ID, Email: u.Email, DisplayName: u.DisplayName,
+			UserID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName,
 			Role: roleName(roles, a.RoleID), TokenPresent: a.Token != "",
 			Enabled: u.Enabled,
 			Groups:  set.groups, ActiveGroupID: set.activeGroupID,
@@ -301,13 +303,13 @@ func (h *Handler) removeMember(w http.ResponseWriter, ctx context.Context, actor
 		return
 	}
 	if err := h.auditMember(ctx, actorUser, projectID, audit.MembershipChanged, map[string]any{
-		"member_email": target.Email, "action": "remove", "role": nil,
+		"member_username": target.Username, "member_email": nullableEmail(target.Email), "action": "remove", "role": nil,
 	}); err != nil {
 		errInternal(w)
 		return
 	}
 	if err := h.auditMember(ctx, actorUser, projectID, audit.TokenRevoked, map[string]any{
-		"member_email": target.Email, "reason": "member_removed",
+		"member_username": target.Username, "member_email": nullableEmail(target.Email), "reason": "member_removed",
 	}); err != nil {
 		errInternal(w)
 		return
@@ -333,7 +335,7 @@ func (h *Handler) rotateMemberToken(w http.ResponseWriter, ctx context.Context, 
 		return
 	}
 	if err := h.auditMember(ctx, actorUser, projectID, audit.TokenRotated, map[string]any{
-		"member_email": target.Email,
+		"member_username": target.Username, "member_email": nullableEmail(target.Email),
 	}); err != nil {
 		errInternal(w)
 		return
@@ -344,7 +346,7 @@ func (h *Handler) rotateMemberToken(w http.ResponseWriter, ctx context.Context, 
 		return
 	}
 	writeJSON(w, http.StatusOK, memberWithToken{
-		UserID: target.ID, Email: target.Email, DisplayName: target.DisplayName,
+		UserID: target.ID, Username: target.Username, Email: optionalEmail(target.Email), DisplayName: target.DisplayName,
 		Role: roleName(roles, a.RoleID), Token: token,
 	})
 }
@@ -381,7 +383,7 @@ func (h *Handler) adoptMemberToken(w http.ResponseWriter, ctx context.Context, a
 	// nothing (REQ-API-042).
 	if changed {
 		if err := h.auditMember(ctx, actorUser, projectID, audit.TokenRotated, map[string]any{
-			"member_email": target.Email, "adopted": true,
+			"member_username": target.Username, "member_email": nullableEmail(target.Email), "adopted": true,
 		}); err != nil {
 			errInternal(w)
 			return
@@ -413,7 +415,7 @@ func (h *Handler) memberObjectOf(ctx context.Context, target *db.User, a *db.Ass
 		set = memberGroupSet{groups: []int64{}}
 	}
 	return memberObject{
-		UserID: target.ID, Email: target.Email, DisplayName: target.DisplayName,
+		UserID: target.ID, Username: target.Username, Email: optionalEmail(target.Email), DisplayName: target.DisplayName,
 		Role: role, TokenPresent: a.Token != "", Enabled: target.Enabled,
 		Groups: set.groups, ActiveGroupID: set.activeGroupID,
 	}, nil
@@ -440,7 +442,7 @@ func (h *Handler) addOrChangeRole(w http.ResponseWriter, ctx context.Context, ac
 			return
 		}
 		if err := h.auditMember(ctx, actorUser, projectID, audit.MembershipChanged, map[string]any{
-			"member_email": target.Email, "action": "role_change", "role": roleNameStr,
+			"member_username": target.Username, "member_email": nullableEmail(target.Email), "action": "role_change", "role": roleNameStr,
 		}); err != nil {
 			errInternal(w)
 			return
@@ -465,7 +467,7 @@ func (h *Handler) addOrChangeRole(w http.ResponseWriter, ctx context.Context, ac
 		return
 	}
 	writeJSON(w, http.StatusCreated, memberWithToken{
-		UserID: target.ID, Email: target.Email, DisplayName: target.DisplayName,
+		UserID: target.ID, Username: target.Username, Email: optionalEmail(target.Email), DisplayName: target.DisplayName,
 		Role: roleNameStr, Token: newAssignment.Token,
 	})
 }
@@ -486,7 +488,7 @@ func (h *Handler) addMemberTx(ctx context.Context, actorUser *db.User, projectID
 	if _, err := h.Store.AddAssignmentTx(ctx, tx, a); err != nil {
 		return err
 	}
-	details := map[string]any{"member_email": target.Email, "action": "add", "role": roleNameStr}
+	details := map[string]any{"member_username": target.Username, "member_email": nullableEmail(target.Email), "action": "add", "role": roleNameStr}
 	region := actorUser.EffectiveRegion()
 	if region != "" && target.ID != actorUser.ID && !target.PreferredRegion.Valid && !target.AutomaticRegion.Valid {
 		set, err := h.Store.SetRegionPlaceholderTx(ctx, tx, target.ID, region)
@@ -502,7 +504,7 @@ func (h *Handler) addMemberTx(ctx context.Context, actorUser *db.User, projectID
 		details   map[string]any
 	}{
 		{audit.MembershipChanged, details},
-		{audit.TokenIssued, map[string]any{"member_email": target.Email}},
+		{audit.TokenIssued, map[string]any{"member_username": target.Username, "member_email": nullableEmail(target.Email)}},
 	} {
 		if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
 			EventType: e.eventType, Source: audit.SourceUI,
@@ -603,7 +605,7 @@ func (h *Handler) tokenViewed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.auditMember(ctx, actorUser, projectID, audit.TokenViewed, map[string]any{
-		"member_email": target.Email,
+		"member_username": target.Username, "member_email": nullableEmail(target.Email),
 	}); err != nil {
 		errInternal(w)
 		return
@@ -736,7 +738,7 @@ func (h *Handler) revealOwnToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.auditMember(ctx, u, projectID, audit.TokenViewed, map[string]any{
-		"member_email": u.Email,
+		"member_username": u.Username, "member_email": nullableEmail(u.Email),
 	}); err != nil {
 		errInternal(w)
 		return

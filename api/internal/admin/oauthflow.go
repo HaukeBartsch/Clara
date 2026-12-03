@@ -279,7 +279,7 @@ func (h *Handler) oauthTest(w http.ResponseWriter, r *http.Request) {
 	// made a split claim release invisible (REQ-AUTH-078, REQ-AUTH-085).
 	if claims, status, _ := h.userInfo(r.Context(), runtime.userinfo, token.AccessToken); status > 0 {
 		report["userinfo_status"] = status
-		report["userinfo_claims"] = safeDiagnosticClaims(claims, provider.RolesAttr)
+		report["userinfo_claims"] = safeDiagnosticClaims(claims, provider.RolesAttr, provider.UsernameAttr)
 	}
 
 	assertion, failure := h.verifyAssertion(r.Context(), provider.Issuer, idTokenOf(token), body.Nonce, token.AccessToken)

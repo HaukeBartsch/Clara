@@ -89,7 +89,7 @@ func TestUserCreateRollsBackWhenAuditWriteFails(t *testing.T) {
 	e.blockAuditWrites(t)
 
 	rec := e.do("POST", "/api/v1/users", map[string]any{
-		"email": "doomed@example.org", "display_name": "Doomed", "password": "Str0ngPassphrase!23",
+		"username": "doomed", "email": "doomed@example.org", "display_name": "Doomed", "password": "Str0ngPassphrase!23",
 	}, admin)
 	if rec.Code >= 200 && rec.Code < 300 {
 		t.Fatalf("user was created although its audit entry could not be written (status %d)", rec.Code)

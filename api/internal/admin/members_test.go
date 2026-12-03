@@ -40,7 +40,7 @@ func TestMembersAddReturnsTokenOnce(t *testing.T) {
 	}
 	var added memberWithToken
 	e.decode(rec, &added)
-	if added.UserID != u.ID || added.Email != "member@example.org" {
+	if added.UserID != u.ID || strOf(added.Email) != "member@example.org" {
 		t.Errorf("member = %+v", added)
 	}
 	if added.Token == "" {
@@ -369,8 +369,9 @@ func TestMembersTokenViewed(t *testing.T) {
 		}
 	}
 	details := e.auditDetails("token_viewed", pid)
-	if len(details) != 2 || details[0]["member_email"] != "member@example.org" || len(details[0]) != 1 {
-		t.Errorf("token_viewed details = %v, want two {member_email: member@example.org}", details)
+	if len(details) != 2 || details[0]["member_email"] != "member@example.org" ||
+		details[0]["member_username"] != "member" || len(details[0]) != 2 {
+		t.Errorf("token_viewed details = %v, want two {member_username: member, member_email: member@example.org}", details)
 	}
 	// The view is an entry of its own: the add's two entries stay as they were.
 	types := e.auditTypes()

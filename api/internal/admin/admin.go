@@ -315,7 +315,8 @@ func NextCursor(rows int, limit int, createdAt string, id int64) any {
 // endpoints. status is derived (GD-19).
 type UserObject struct {
 	ID          int64   `json:"id"`
-	Email       string  `json:"email"`
+	Username    string  `json:"username"` // the account's identifier (REQ-AUTH-106)
+	Email       *string `json:"email"`    // null for an account without an address (REQ-DB-058)
 	DisplayName string  `json:"display_name"`
 	Enabled     bool    `json:"enabled"`
 	IsAdmin     bool    `json:"is_admin"`
@@ -339,7 +340,7 @@ type UserObject struct {
 // users listing batches the lookup, login reads its own row).
 func NewUserObject(u *db.User, now time.Time) UserObject {
 	o := UserObject{
-		ID: u.ID, Email: u.Email, DisplayName: u.DisplayName,
+		ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName,
 		Enabled: u.Enabled, IsAdmin: u.IsAdmin, AuthSource: u.AuthSource,
 		UILanguage: u.UILanguage, UITheme: NullStrPtr(u.UITheme),
 		Status: authz.UserStatus(u, now), TFAMethod: "off",
@@ -355,6 +356,14 @@ func NewUserObject(u *db.User, now time.Time) UserObject {
 		o.ValidUntil = &s
 	}
 	return o
+}
+
+// optionalEmail is an address for a JSON response: null for none.
+func optionalEmail(email string) *string {
+	if email == "" {
+		return nil
+	}
+	return &email
 }
 
 // --- small shared helpers for area files ---

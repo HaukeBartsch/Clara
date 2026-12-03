@@ -492,6 +492,7 @@ type auditEventEntry struct {
 	Source       string          `json:"source"`
 	ProjectID    *int64          `json:"project_id"`
 	UserID       *int64          `json:"user_id"`
+	Username     *string         `json:"username"` // current username, joined (§4.23)
 	Email        *string         `json:"email"`
 	EventType    string          `json:"event_type"`
 	TargetRecord *string         `json:"target_record"`
@@ -504,6 +505,7 @@ type auditViewEntry struct {
 	ID          int64    `json:"id"`
 	CreatedAt   string   `json:"created_at"`
 	UserID      *int64   `json:"user_id"`
+	Username    *string  `json:"username"` // current username, joined (§4.23)
 	Email       *string  `json:"email"`
 	Token       string   `json:"token"`
 	ProjectID   int64    `json:"project_id"`
@@ -621,7 +623,7 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.Store.DB.QueryContext(ctx,
-		`SELECT id, created_at, source, project_id, user_id, email, event_type, target_record, details
+		`SELECT id, created_at, source, project_id, user_id, `+auditUsernameColumn("audit_events")+`, email, event_type, target_record, details
 		 FROM audit_events`+base, append(args, limit)...)
 	if err != nil {
 		errInternal(w)
@@ -641,7 +643,8 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 			target  sql.NullString
 			details sql.NullString
 		)
-		if err := rows.Scan(&e.ID, &created, &e.Source, &pid, &uid, &email,
+		var username sql.NullString
+		if err := rows.Scan(&e.ID, &created, &e.Source, &pid, &uid, &username, &email,
 			&e.EventType, &target, &details); err != nil {
 			errInternal(w)
 			return
@@ -649,6 +652,7 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 		e.CreatedAt = normDatetime(created)
 		e.ProjectID = Int64Ptr(pid)
 		e.UserID = Int64Ptr(uid)
+		e.Username = NullStrPtr(username)
 		e.Email = NullStrPtr(email)
 		e.TargetRecord = NullStrPtr(target)
 		if details.Valid {
@@ -671,7 +675,7 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 // trail (audit_record_views).
 func (h *Handler) queryAuditViews(w http.ResponseWriter, ctx context.Context, where string, args []any, limit int) {
 	rows, err := h.Store.DB.QueryContext(ctx,
-		`SELECT id, created_at, user_id, email, token, project_id, record_ids, instruments
+		`SELECT id, created_at, user_id, `+auditUsernameColumn("audit_record_views")+`, email, token, project_id, record_ids, instruments
 		 FROM audit_record_views`+where, append(args, limit)...)
 	if err != nil {
 		errInternal(w)
@@ -690,13 +694,15 @@ func (h *Handler) queryAuditViews(w http.ResponseWriter, ctx context.Context, wh
 			recIDs  string
 			instrs  sql.NullString
 		)
-		if err := rows.Scan(&e.ID, &created, &uid, &email, &e.Token,
+		var username sql.NullString
+		if err := rows.Scan(&e.ID, &created, &uid, &username, &email, &e.Token,
 			&e.ProjectID, &recIDs, &instrs); err != nil {
 			errInternal(w)
 			return
 		}
 		e.CreatedAt = normDatetime(created)
 		e.UserID = Int64Ptr(uid)
+		e.Username = NullStrPtr(username)
 		e.Email = NullStrPtr(email)
 		e.RecordIDs = []string{}
 		if json.Unmarshal([]byte(recIDs), &e.RecordIDs) != nil {

@@ -714,6 +714,62 @@ func TestLoadRolesAttr(t *testing.T) {
 	}
 }
 
+// TestLoadUsernameAttr covers REQ-CFG-044: OAUTH2_N_USERNAME_ATTR is one claim name or
+// nothing; OAUTH2_N_LINK_BY_USERNAME is 0 or 1, and 1 needs the claim.
+func TestLoadUsernameAttr(t *testing.T) {
+	setup := func(t *testing.T) {
+		clearAuthEnv(t)
+		unsetEnv(t, "OAUTH2_1_USERNAME_ATTR")
+		unsetEnv(t, "OAUTH2_1_LINK_BY_USERNAME")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.org")
+		t.Setenv("OAUTH2_1_ISSUER", "https://idp.example.org")
+		t.Setenv("OAUTH2_1_CLIENT_ID", "csms")
+		t.Setenv("OAUTH2_1_CLIENT_SECRET", "s3cret")
+	}
+	t.Run("default", func(t *testing.T) {
+		setup(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if p := cfg.OAuth2[0]; p.UsernameAttr != "" || p.LinkByUsername {
+			t.Errorf("UsernameAttr = %q, LinkByUsername = %v; want empty, false", p.UsernameAttr, p.LinkByUsername)
+		}
+	})
+	t.Run("set and link", func(t *testing.T) {
+		setup(t)
+		t.Setenv("OAUTH2_1_USERNAME_ATTR", " sub ")
+		t.Setenv("OAUTH2_1_LINK_BY_USERNAME", "1")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if p := cfg.OAuth2[0]; p.UsernameAttr != "sub" || !p.LinkByUsername {
+			t.Errorf("UsernameAttr = %q, LinkByUsername = %v; want sub, true", p.UsernameAttr, p.LinkByUsername)
+		}
+	})
+	reject := map[string][2]string{
+		"list":            {"sub,uid", ""},
+		"space":           {"user name", ""},
+		"link without":    {"", "1"},
+		"link not a bool": {"sub", "yes"},
+	}
+	for name, c := range reject {
+		t.Run("reject "+name, func(t *testing.T) {
+			setup(t)
+			if c[0] != "" {
+				t.Setenv("OAUTH2_1_USERNAME_ATTR", c[0])
+			}
+			if c[1] != "" {
+				t.Setenv("OAUTH2_1_LINK_BY_USERNAME", c[1])
+			}
+			if _, err := Load(); err == nil {
+				t.Errorf("Load() succeeded for USERNAME_ATTR=%q LINK_BY_USERNAME=%q, want rejection (REQ-CFG-044)", c[0], c[1])
+			}
+		})
+	}
+}
+
 // TestLoadSingleSignOut covers REQ-CFG-036 on the API's half: the switch is 0 or 1 and
 // nothing else; with 1, every provider names the post-logout address it registered and
 // keeps `sub` as its subject claim. Each refusal names the variable to fix.

@@ -280,6 +280,8 @@ final class Router
         ['method' => 'POST', 'pattern' => '/admin', 'controller' => Controllers\ControlPanelController::class,
             'handler' => 'setUserAdmin', 'guard' => 'admin', 'action' => 'user_admin'],
         ['method' => 'POST', 'pattern' => '/admin', 'controller' => Controllers\ControlPanelController::class,
+            'handler' => 'setUserIdentity', 'guard' => 'admin', 'action' => 'user_identity'],
+        ['method' => 'POST', 'pattern' => '/admin', 'controller' => Controllers\ControlPanelController::class,
             'handler' => 'createProject', 'guard' => 'admin', 'action' => 'create_project'],
         ['method' => 'POST', 'pattern' => '/admin', 'controller' => Controllers\ControlPanelController::class,
             'handler' => 'importProject', 'guard' => 'admin', 'action' => 'import_project'],

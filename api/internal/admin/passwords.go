@@ -187,7 +187,7 @@ func (h *Handler) completeSetup(w http.ResponseWriter, r *http.Request, purpose,
 	if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
 		EventType: event, Source: audit.SourceUI,
 		UserID: target.ID, Email: target.Email,
-		Details: map[string]any{"email": target.Email}, // never the token (REQ-AUD-029)
+		Details: map[string]any{"username": target.Username, "email": nullableEmail(target.Email)}, // never the token (REQ-AUD-029)
 	}); err != nil {
 		errInternal(w)
 		return
@@ -334,6 +334,10 @@ func (h *Handler) inviteUser(w http.ResponseWriter, r *http.Request) {
 		errConflict(w, "the account authenticates through an identity provider — it has no local password to set")
 		return
 	}
+	if target.Email == "" {
+		errNoAddress(w) // REQ-AUTH-109: an administrator sets the password directly
+		return
+	}
 
 	value, hash, err := newSetupToken()
 	if err != nil {
@@ -359,7 +363,7 @@ func (h *Handler) inviteUser(w http.ResponseWriter, r *http.Request) {
 	if err := h.Audit.Insert(ctx, audit.Entry{
 		EventType: audit.UserInvited, Source: audit.SourceUI,
 		UserID: adminUser.ID, Email: adminUser.Email,
-		Details: map[string]any{"target_email": target.Email}, // never the token (REQ-AUD-029)
+		Details: map[string]any{"target_username": target.Username, "target_email": target.Email}, // never the token (REQ-AUD-029)
 	}); err != nil {
 		errInternal(w)
 		return
@@ -395,8 +399,8 @@ func (h *Handler) changeMyPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	fakeBody := &loginRequest{Email: u.Email, Source: "local"}
-	if h.lockouts.locked(u.Email, time.Now()) {
+	fakeBody := &loginRequest{Username: u.Username, Email: u.Email, Source: "local", lock: lockKey(u)}
+	if h.lockouts.locked(fakeBody.lock, time.Now()) {
 		h.loginFailure(ctx, fakeBody, "rate_limited")
 		APIError(w, http.StatusTooManyRequests, "rate_limited",
 			"too many failed attempts — try again later")
@@ -436,7 +440,7 @@ func (h *Handler) changeMyPassword(w http.ResponseWriter, r *http.Request) {
 		errInternal(w)
 		return
 	}
-	h.lockouts.success(u.Email)
+	h.lockouts.success(fakeBody.lock)
 	epoch, err := h.Store.SessionEpoch(ctx, u.ID)
 	if err != nil {
 		errInternal(w)

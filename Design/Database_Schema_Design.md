@@ -69,7 +69,10 @@ CREATE TABLE IF NOT EXISTS projects (            -- REQ-DB-006 (simplified, GD-1
 
 CREATE TABLE IF NOT EXISTS users (               -- REQ-DB-008 (GD-18/GD-19)
     id            INTEGER PRIMARY KEY,
-    email         VARCHAR(254) NOT NULL UNIQUE,
+    username      VARCHAR(64)  NOT NULL,         -- the account identifier, as first assigned (REQ-AUTH-106, REQ-DB-058, migration 0026)
+    username_key  VARCHAR(64)  NOT NULL UNIQUE,  -- strings.ToLower(username); every comparison is by key (Authentication_Authorization_Design.md §2.15)
+    email         VARCHAR(254),                  -- optional address, as given (REQ-DB-058)
+    email_key     VARCHAR(254) UNIQUE,           -- strings.ToLower(email); NULL exactly when email is NULL — NULLs never collide
     display_name  VARCHAR(255) NOT NULL,
     enabled       INTEGER NOT NULL DEFAULT 1,
     auth_source   VARCHAR(8)  NOT NULL,          -- oauth2 | ldap | local
@@ -205,6 +208,8 @@ CREATE INDEX IF NOT EXISTS idx_oidc_logout_jtis_expires ON oidc_logout_jtis (exp
 ```
 
 Notes: the level enums are enforced by the API's allowlists (SQLite `CHECK` is not portable). `projects.organization` is not: the REQ-DB-006 list is what the interface offers, and the API stores any other value as given — unbounded in both dialects, so no length differs between development and production (DEV-DB-20); the region columns below, which hold its codes, are allowlisted. `ON DELETE SET NULL` on `role_id` means deleting a role leaves the assignment role-less (full permissions) — the API's role-deletion rule (REQ-API-059) is the authority on when deletion is allowed.
+
+**Username and optional address** (REQ-DB-058, REQ-AUTH-106, DEV-AUTH-24; migration `0026_username.sql`, both dialects). `username` is the account identifier and `email` is optional. Each has a `_key` twin holding its lower-cased form, and uniqueness and every lookup use the key, so both dialects compare alike whatever the column collation — MariaDB's `utf8mb4_unicode_ci` would also equate accented letters, SQLite's `NOCASE` folds ASCII only. The API writes the keys with `strings.ToLower` (`Authentication_Authorization_Design.md` §2.15). The migration (1) adds `username`, `username_key` and `email_key` and makes `email` nullable — MariaDB alters the columns; SQLite rebuilds `users`, which the runner applies with foreign keys off (§10) because dropping the old table with them on would cascade into every table that references an account; (2) sets `email_key = LOWER(email)`; (3) sets `username` and `username_key` to the lower-cased local part of the address — everything before its first `@`, cut so that a suffix still fits in 64 characters — numbering repeats in id order with `ROW_NUMBER() OVER (PARTITION BY … ORDER BY id)`: the first keeps the bare name and the n-th takes `name-n`; (4) changes no address and leaves `provider_subject_links` as they are. Two addresses that differ only in letter case — possible only on SQLite, whose former `UNIQUE` compared bytes, while MariaDB's collation already refused them — or a generated `name-n` that equals another account's local part make a unique index fail, and the migration stops without a change: the operator changes one address (`SELECT LOWER(email), COUNT(*) FROM users GROUP BY 1 HAVING COUNT(*) > 1` finds the first case) and starts again.
 
 **Client sign-in grants** (REQ-DB-054, `Authentication_Authorization_Design.md` §2.13). One row is one authorization: a code when `/sso/authorize` runs for a signed-in browser, a grant once the client redeems it, ended by a CLARA sign-out (`POST /api/v1/sso/end` matches `user_id` and `sid_hash`) or a refused redemption. Redemption is one conditional `UPDATE … WHERE redeemed_at IS NULL AND ended_at IS NULL AND code_expires_at >= now`, so two concurrent redemptions cannot both succeed. Only hashes of the code, the grant and the sign-in id are stored. Inserting a code first deletes rows whose code expired unredeemed, or whose grant expired, more than a day ago; no job runs. The SQLite file declares the hash and address columns `TEXT`.
 
@@ -525,6 +530,8 @@ Reference scale (REQ-DB-025): 100 projects × 10,000 records × 200 fields × 10
 | append-only enforcement | application-level (no such operation exposed) | grant `INSERT, SELECT` only to the app account |
 | foreign keys | `PRAGMA foreign_keys=ON` on every connection (DSN pragma, verified at startup — see the note below) | enforced (InnoDB) |
 | upsert | `INSERT … ON CONFLICT DO UPDATE` | `INSERT … ON DUPLICATE KEY UPDATE` |
+| making a column nullable (`users.email`, migration 0026) | table rebuild (create, copy, drop, rename); the file's first line `-- clara:sqlite-foreign-keys-off` makes the runner apply it on one pooled connection with `PRAGMA foreign_keys=OFF` set before `BEGIN`, require an empty `PRAGMA foreign_key_check` before `COMMIT`, and set the pragma back on before returning the connection — with keys on, the `DROP TABLE` would cascade into every referencing table | `ALTER TABLE … MODIFY` |
+| `LOWER()` in migration 0026 | ASCII letters only — a non-ASCII address local part keeps its upper-case letters in `username_key` until the account is next written (development and test data only, REQ-TECH-005) | Unicode lower-casing, as `strings.ToLower` |
 | `ENUM`/`CHECK` as constraint | not portable — API allowlists | API allowlists (same) |
 | journal mode | **WAL** (SQLite is development and test only, REQ-TECH-005) — readers and one writer coexist, as on InnoDB | row-level locking with MVCC; nothing to set |
 
@@ -596,4 +603,6 @@ Why the schema takes its shape, and what each choice costs. The decision records
 | A survey link whose instrument maps to no event | Cannot exist: `survey_links.event_id` is `NOT NULL` | §8, DEV-DB-14 |
 | Deleting a data access group with assigned records | Rejected by the API | §8, REQ-API-088 |
 | Deleting a registry validation type a field still references | Not supported while referenced | §5 |
+| Two accounts' addresses differ only in letter case when migration 0026 runs | Possible only on SQLite; the unique index on `email_key` fails and the migration stops unchanged until one address is changed | §4 |
+| A username generated by migration 0026 (`name-2`) equals another account's local part | The unique index on `username_key` fails and the migration stops unchanged until one address is changed | §4 |
 | One project holds most of the `data` table | The optimizer reads it with a table scan — the cheaper plan at that share; other projects keep their index range reads | §9 |

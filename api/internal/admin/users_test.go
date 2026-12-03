@@ -41,7 +41,7 @@ func TestCreateAndReEnableUser(t *testing.T) {
 	admin := e.mustAdmin("admin@example.org")
 
 	rec := e.do("POST", "/api/v1/users", map[string]any{
-		"email": "new@example.org", "display_name": "New User",
+		"username": "newuser", "email": "new@example.org", "display_name": "New User",
 		"valid_days": 90, "password": "a-long-enough-pw",
 	}, admin)
 	if rec.Code != http.StatusCreated {
@@ -49,7 +49,7 @@ func TestCreateAndReEnableUser(t *testing.T) {
 	}
 	var created UserObject
 	e.decode(rec, &created)
-	if created.Email != "new@example.org" || !created.Enabled || created.ValidUntil == nil {
+	if created.Username != "newuser" || strOf(created.Email) != "new@example.org" || !created.Enabled || created.ValidUntil == nil {
 		t.Fatalf("created user: %+v", created)
 	}
 	wantUntil := time.Now().UTC().AddDate(0, 0, 90).Format("2006-01-02")
@@ -66,24 +66,48 @@ func TestCreateAndReEnableUser(t *testing.T) {
 		t.Fatalf("password not hashed: %q", u.PasswordHash.String)
 	}
 
-	// A live account with the email conflicts.
-	rec = e.do("POST", "/api/v1/users", map[string]any{"email": "new@example.org"}, admin)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("duplicate: %d, want 409", rec.Code)
+	// A live account with the username, or another account with the address, conflicts.
+	for _, body := range []map[string]any{
+		{"username": "NEWUSER"},
+		{"username": "other", "email": "NEW@example.org"},
+	} {
+		rec = e.do("POST", "/api/v1/users", body, admin)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("duplicate %v: %d, want 409", body, rec.Code)
+		}
 	}
 
-	// valid_days must not be negative.
-	rec = e.do("POST", "/api/v1/users", map[string]any{"email": "x@example.org", "valid_days": -1}, admin)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("negative days: %d, want 400", rec.Code)
+	// The username is required and valid; the address optional but valid (§2.15).
+	for _, body := range []map[string]any{
+		{"email": "x@example.org"},
+		{"username": "x@example.org"},
+		{"username": "two words"},
+		{"username": "x", "email": "not-an-address"},
+		{"username": "x", "valid_days": -1},
+	} {
+		rec = e.do("POST", "/api/v1/users", body, admin)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid %v: %d, want 400", body, rec.Code)
+		}
 	}
 
-	// A disabled account with the same email is re-enabled → 200.
+	// An account without an address.
+	rec = e.do("POST", "/api/v1/users", map[string]any{"username": "noaddress"}, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create without address: %d %s", rec.Code, rec.Body.String())
+	}
+	var bare UserObject
+	e.decode(rec, &bare)
+	if bare.Username != "noaddress" || bare.Email != nil {
+		t.Fatalf("created without address: %+v", bare)
+	}
+
+	// A disabled account with the same username is re-enabled → 200.
 	if err := e.Store.SetUserEnabled(context.Background(), created.ID, false); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	rec = e.do("POST", "/api/v1/users", map[string]any{
-		"email": "new@example.org", "display_name": "New User",
+		"username": "newuser", "display_name": "New User",
 	}, admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("re-enable: %d %s", rec.Code, rec.Body.String())

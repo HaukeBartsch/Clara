@@ -55,10 +55,13 @@ const assertionClockSkew = 120 * time.Second
 // the fields the audit trail and account resolution need are carried forward, and no
 // token material is among them (REQ-AUTH-036, REQ-AUTH-084).
 type verifiedAssertion struct {
-	Issuer        string
-	Subject       string // the configured subject claim, stored and compared verbatim (REQ-AUTH-080)
-	Email         string // the configured email claim, lower-cased as accounts are keyed
-	EmailVerified bool   // whether `email_verified` was the JSON boolean true
+	Issuer  string
+	Subject string // the configured subject claim, stored and compared verbatim (REQ-AUTH-080)
+	Email   string // the configured email claim, lower-cased; "" when disregarded (§2.15)
+	// Username is the OAUTH2_N_USERNAME_ATTR claim, read by the address's response rules;
+	// empty when the provider names no username claim and the username is derived.
+	Username      string
+	EmailVerified bool // whether `email_verified` was the JSON boolean true
 	// AddressSource names the response the address and its attestation came from, per
 	// REQ-AUTH-078's "same provider response" rule: `id_token`, or `userinfo` when the
 	// ID token carried no address and the discovered userinfo endpoint did. Recorded so
@@ -128,6 +131,9 @@ func (a *verifiedAssertion) auditDetails() map[string]any {
 	if a.AddressSource != "" {
 		out["address_source"] = a.AddressSource
 	}
+	if a.Username != "" {
+		out["provider_username"] = a.Username
+	}
 	if a.Acr != "" {
 		out["acr"] = a.Acr
 	}
@@ -144,6 +150,7 @@ func (a *verifiedAssertion) auditDetails() map[string]any {
 const (
 	reasonAssertionInvalid = "assertion_invalid"
 	reasonEmailUnverified  = "email_unverified"
+	reasonUsernameInvalid  = "username_invalid"
 	reasonAssuranceMissing = "assurance_insufficient"
 	reasonNonceMismatch    = "nonce_mismatch"
 	reasonProviderUnavail  = "provider_unavailable"
@@ -389,6 +396,10 @@ func (k *reuseBoundedKeySet) current() *oidc.RemoteKeySet {
 const (
 	addressFromIDToken  = "id_token"
 	addressFromUserinfo = "userinfo"
+	// addressDisregarded marks an address a provider with a username claim released
+	// without passing step 6 — absent, not an address or unattested. It is dropped, not
+	// refused (Authentication_Authorization_Design.md §2.15).
+	addressDisregarded = "disregarded"
 )
 
 // oauthRequestTimeout bounds the outbound calls this package makes itself — today the
@@ -603,21 +614,24 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 	// deployment, not a broken one.
 	email, emailVerified := addressAttestation(claims, provider.EmailAttr)
 	addressSource := addressFromIDToken
-	// uiClaims keeps a userinfo response read here, so the roles claim below can come from
-	// it without a second request (§2.12). It holds a response only once its subject has
-	// been checked against the verified token.
+	// uiClaims keeps a userinfo response read here, so the username and roles claims
+	// below can come from it without a second request (§2.12). It holds a response only
+	// once its subject has been checked against the verified token.
 	var uiClaims map[string]json.RawMessage
 	uiFetched := false
-	if email == "" && accessToken != "" {
-		fetched, _, outcome := h.userInfo(ctx, runtime.userinfo, accessToken)
+	fetchUserinfo := func() *assertionFailure {
+		if uiFetched || accessToken == "" {
+			return nil
+		}
 		uiFetched = true
+		fetched, _, outcome := h.userInfo(ctx, runtime.userinfo, accessToken)
 		switch outcome {
 		case userInfoUnavailable:
 			// An unreachable userinfo endpoint is an outage, not an unverified address:
 			// it must not spend this person's brute-force budget (REQ-AUTH-035) or read as
 			// a refused credential. The cached verifier stays — the keys are fine, this
 			// endpoint is what failed.
-			return nil, newFailure(reasonProviderUnavail, http.StatusBadGateway,
+			return newFailure(reasonProviderUnavail, http.StatusBadGateway,
 				"the authentication provider could not be reached").withObserved(found)
 		case userInfoOK:
 			if !userInfoSubjectMatches(fetched, idToken.Issuer, idToken.Subject) {
@@ -625,32 +639,71 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 				// token names. None of that claim set is used, and the refusal says only
 				// "could not be verified": whether this is a provider fault or an attempt is
 				// nobody holding a browser can act on (REQ-AUTH-080).
-				return nil, newFailure(reasonAssertionInvalid, http.StatusUnauthorized,
+				return newFailure(reasonAssertionInvalid, http.StatusUnauthorized,
 					"the provider's assertion could not be verified").withObserved(found)
 			}
 			uiClaims = fetched
-			if uiEmail, uiVerified := addressAttestation(uiClaims, provider.EmailAttr); uiEmail != "" {
-				email, emailVerified, addressSource = uiEmail, uiVerified, addressFromUserinfo
-			}
 		case userInfoRefused:
-			// No endpoint published, a 4xx, an unreadable body: the provider named no
-			// address here, which falls through to the refusal below and is what the
-			// diagnostic report (REQ-AUTH-085) tells an administrator to fix.
+			// No endpoint published, a 4xx, an unreadable body: the provider named nothing
+			// here, which falls through to the refusal below and is what the diagnostic
+			// report (REQ-AUTH-085) tells an administrator to fix.
+		}
+		return nil
+	}
+	if email == "" {
+		if f := fetchUserinfo(); f != nil {
+			return nil, f
+		}
+		if uiEmail, uiVerified := addressAttestation(uiClaims, provider.EmailAttr); uiEmail != "" {
+			email, emailVerified, addressSource = uiEmail, uiVerified, addressFromUserinfo
 		}
 	}
-	found.Email, found.AddressSource = email, addressSource
-	if email == "" {
-		return nil, newFailure(reasonEmailUnverified, http.StatusUnauthorized,
-			"the provider's assertion names no address for this installation").withObserved(found)
-	}
-	// An absent `email_verified` fails exactly like a false one — REQ-AUTH-078 calls that a
-	// provider-configuration fault rather than an unverified login, and the diagnostic
-	// report (REQ-AUTH-085) is where an administrator sees which of the two a deployment is
-	// living with.
-	found.EmailVerified = emailVerified
-	if !provider.AllowUnverifiedEmail && !emailVerified {
-		return nil, newFailure(reasonEmailUnverified, http.StatusUnauthorized,
-			"the provider did not verify this address").withObserved(found)
+	found.Email, found.AddressSource, found.EmailVerified = email, addressSource, emailVerified
+
+	if provider.UsernameAttr != "" {
+		// The username claim (REQ-AUTH-107): a JSON string from the ID token, else from
+		// userinfo held to the token's subject. Absent, not a string or not a valid
+		// username refuses — there is nothing else to name the account by.
+		raw, present := claims[provider.UsernameAttr]
+		if !present {
+			if f := fetchUserinfo(); f != nil {
+				return nil, f
+			}
+			raw, present = uiClaims[provider.UsernameAttr]
+		}
+		var username string
+		if present {
+			_ = json.Unmarshal(raw, &username)
+		}
+		username = strings.TrimSpace(username)
+		if !validUsername(username) {
+			return nil, newFailure(reasonUsernameInvalid, http.StatusUnauthorized,
+				"the provider's assertion names no valid username for this installation").withObserved(found)
+		}
+		found.Username = username
+		// The address is optional here: one that is absent, not an address or unattested
+		// is disregarded — not stored, not looked up, not compared (§2.15).
+		if email == "" || !validAddress(email) || (!provider.AllowUnverifiedEmail && !emailVerified) {
+			found.Email, found.AddressSource = "", addressDisregarded
+		}
+	} else {
+		if email == "" {
+			return nil, newFailure(reasonEmailUnverified, http.StatusUnauthorized,
+				"the provider's assertion names no address for this installation").withObserved(found)
+		}
+		// An absent `email_verified` fails exactly like a false one — REQ-AUTH-078 calls that a
+		// provider-configuration fault rather than an unverified login, and the diagnostic
+		// report (REQ-AUTH-085) is where an administrator sees which of the two a deployment is
+		// living with.
+		if !provider.AllowUnverifiedEmail && !emailVerified {
+			return nil, newFailure(reasonEmailUnverified, http.StatusUnauthorized,
+				"the provider did not verify this address").withObserved(found)
+		}
+		if !validAddress(email) {
+			// A value that is not an address names nobody to derive a username from.
+			return nil, newFailure(reasonEmailUnverified, http.StatusUnauthorized,
+				"the provider's assertion names no address for this installation").withObserved(found)
+		}
 	}
 
 	// Step 7 (REQ-AUTH-081): the assurance gate, failing closed. This is what makes

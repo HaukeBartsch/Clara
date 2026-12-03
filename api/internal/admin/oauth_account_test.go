@@ -32,7 +32,7 @@ func TestOAuthFirstSignInCreatesTheAccount(t *testing.T) {
 	obj := oauthFirstSignIn(t, e, idp, provider.Issuer, map[string]any{
 		"email": "kari.nordmann@hospital.example.org", "email_verified": true, "name": "Kari Nordmann",
 	})
-	if obj.Email != "kari.nordmann@hospital.example.org" || obj.DisplayName != "Kari Nordmann" ||
+	if strOf(obj.Email) != "kari.nordmann@hospital.example.org" || obj.DisplayName != "Kari Nordmann" ||
 		obj.IsAdmin || !obj.Enabled || obj.AuthSource != "oauth2" || obj.LastLoginAt == nil {
 		t.Errorf("user object = %+v", obj)
 	}

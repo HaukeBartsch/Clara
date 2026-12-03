@@ -127,7 +127,13 @@ $renderValue = static fn (mixed $value): string => is_scalar($value) || $value =
                 <td class="text-nowrap small"><?= View::e($entry['created_at'] ?? '') ?></td>
                 <td><span class="badge text-bg-light"><?= View::e($entry['source'] ?? '') ?></span></td>
                 <td class="small"><?= View::e($projectId === null ? '' : ($projectNames[(int) $projectId] ?? '#' . (int) $projectId)) ?></td>
-                <td class="small"><?= View::e($entry['email'] ?? '') ?></td>
+                <?php
+                // The account's username today (§2.15), and the address the entry recorded —
+                // absent for a sign-in typed by username, or an entry without an account.
+                $actor = is_string($entry['username'] ?? null) ? $entry['username'] : '';
+                $recorded = is_string($entry['email'] ?? null) ? $entry['email'] : '';
+                ?>
+                <td class="small"><?= View::e($actor !== '' ? $actor : $recorded) ?><?php if ($actor !== '' && $recorded !== ''): ?><br><span class="text-body-secondary"><?= View::e($recorded) ?></span><?php endif; ?></td>
                 <td><code><?= View::e($entry['event_type'] ?? ($filters['type'] === 'views' ? 'record_view' : '')) ?></code></td>
                 <td class="small"><?= View::e($record) ?></td>
                 <td class="small">

@@ -40,12 +40,13 @@ test.describe("administration surface (M3)", () => {
     await page.locator('header a[href="/admin"]').click()
     await page.locator('#clara-nav a[href="/admin?section=users"]').click()
     await page.locator("details.clara-create summary").click()
+    await page.fill("#user-username", email.split("@")[0])
     await page.fill("#user-email", email)
     await page.fill("#user-name", `Member ${tag}`)
     await page.fill("#user-password", "m3-member-password-1")
     await page.fill("#user-repeat", "m3-member-password-1")
     await page.locator('form[action*="action=create_user"] button[type="submit"]').click()
-    await expect(page.locator('[role="alert"]')).toContainText(email)
+    await expect(page.locator('[role="alert"]')).toContainText(email.split("@")[0])
 
     // Create the project (Control Panel → Projects), then open it from the success line.
     await page.locator('#clara-nav a[href="/admin?section=projects"]').click()

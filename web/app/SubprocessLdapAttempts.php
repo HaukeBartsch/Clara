@@ -149,7 +149,7 @@ final class SubprocessLdapAttempts implements LdapAttemptSet
         }
 
         $outcome = ['outcome' => (string) $decoded['outcome']];
-        foreach (['email', 'display_name'] as $field) {
+        foreach (['username', 'email', 'display_name'] as $field) {
             if (isset($decoded[$field]) && is_scalar($decoded[$field])) {
                 $outcome[$field] = (string) $decoded[$field];
             }

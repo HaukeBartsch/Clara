@@ -61,7 +61,7 @@ $roleOptions = static function (?string $current) use ($roles, $view): string {
     <div class="row g-2 align-items-end">
         <div class="col-md-6">
             <label class="form-label mb-0" for="member-account"><?= View::e($view->t('members.account')) ?></label>
-            <input class="form-control form-control-sm" type="text" inputmode="email" id="member-account" name="account"
+            <input class="form-control form-control-sm" type="text" id="member-account" name="account"
                    required maxlength="200" autocomplete="off" spellcheck="false" list="member-candidates"
                    placeholder="<?= View::e($view->t('members.account_placeholder')) ?>"
                    data-clara-account-search="<?= $base ?>" data-clara-account-min="2">
@@ -82,6 +82,7 @@ $roleOptions = static function (?string $current) use ($roles, $view): string {
     <table class="table table-sm align-middle clara-members">
         <thead>
         <tr>
+            <th scope="col"><?= View::e($view->t('admin.users.username')) ?></th>
             <th scope="col"><?= View::e($view->t('admin.users.email')) ?></th>
             <th scope="col"><?= View::e($view->t('admin.users.display_name')) ?></th>
             <th scope="col"><?= View::e($view->t('members.role')) ?></th>
@@ -91,20 +92,24 @@ $roleOptions = static function (?string $current) use ($roles, $view): string {
         </thead>
         <tbody>
         <?php if ($members === []): ?>
-            <tr><td colspan="5" class="clara-region-empty"><?= View::e($view->t('members.empty')) ?></td></tr>
+            <tr><td colspan="6" class="clara-region-empty"><?= View::e($view->t('members.empty')) ?></td></tr>
         <?php endif; ?>
         <?php foreach ($members as $member): ?>
             <?php
             $uid = (int) ($member['user_id'] ?? 0);
-            $email = (string) ($member['email'] ?? '');
+            $address = is_string($member['email'] ?? null) ? $member['email'] : '';
+            $username = (string) ($member['username'] ?? '');
+            // What a confirmation names the member by (display only, §2.15).
+            $email = $username !== '' ? $username : $address;
             $role = isset($member['role']) ? (string) $member['role'] : null;
             ?>
             <tr data-user-id="<?= $uid ?>">
-                <td><?= View::e($email) ?>
+                <td><?= View::e($username) ?>
                     <?php if (empty($member['enabled'])): ?>
                         <span class="badge text-bg-secondary ms-1"><?= View::e($view->t('admin.users.status.disabled')) ?></span>
                     <?php endif; ?>
                 </td>
+                <td><?= $address !== '' ? View::e($address) : '<span class="text-body-secondary">' . View::e($view->t('admin.users.no_email')) . '</span>' ?></td>
                 <td><?= View::e($member['display_name'] ?? '') ?></td>
                 <td>
                     <form method="post" action="<?= $base ?>?action=change_role" class="d-flex gap-1">

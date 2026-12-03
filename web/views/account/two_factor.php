@@ -174,6 +174,8 @@ $step = $step ?? '';
             <?= $view->csrfField() ?>
             <button class="btn btn-outline-primary w-100" type="submit"><?= View::e($view->t('tfa.start_email')) ?></button>
         </form>
+    <?php elseif ($emailNoAddress ?? false): ?>
+        <p class="small text-body-secondary mb-0"><?= View::e($view->t('tfa.email_no_address')) ?></p>
     <?php else: ?>
         <p class="small text-body-secondary mb-0"><?= View::e($view->t('tfa.email_unavailable')) ?></p>
     <?php endif; ?>

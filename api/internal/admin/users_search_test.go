@@ -32,7 +32,7 @@ func (e *env) searchUsers(t *testing.T, admin *db.User, query string) searchAnsw
 func emails(rows []UserSearchRow) []string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, r.Email)
+		out = append(out, strOf(r.Email))
 	}
 	return out
 }
@@ -64,8 +64,8 @@ func TestUserSearchFilters(t *testing.T) {
 	}
 	none := e.searchUsers(t, admin, "?projects=none&q=example.org")
 	for _, r := range none.Users {
-		if r.Email == "kari@hospital.example.org" || r.ProjectCount != 0 {
-			t.Errorf("projects=none returned %s with %d projects", r.Email, r.ProjectCount)
+		if strOf(r.Email) == "kari@hospital.example.org" || r.ProjectCount != 0 {
+			t.Errorf("projects=none returned %s with %d projects", strOf(r.Email), r.ProjectCount)
 		}
 	}
 	// The member search: enabled accounts that are not members of the project yet.

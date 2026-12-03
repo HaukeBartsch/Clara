@@ -92,12 +92,11 @@ func (h *Handler) searchUsers(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "projects must be none or absent")
 		return
 	}
-	switch q.Get("sort") {
-	case "", "email":
-	case "created":
-		f.Newest = true
+	switch sort := q.Get("sort"); sort {
+	case "", "username", "email", "created":
+		f.Sort = sort
 	default:
-		errBadRequest(w, "sort must be email or created")
+		errBadRequest(w, "sort must be username, email or created")
 		return
 	}
 	switch q.Get("enabled") {
@@ -159,7 +158,9 @@ func validUntilFromDays(days int, now time.Time) sql.NullString {
 }
 
 // createUser creates an account, or re-enables a disabled one with the same
-// email (REQ-API-047). A live account with the email is a conflict. The
+// username (REQ-API-047). The username is required, the address optional
+// (Authentication_Authorization_Design.md §2.15); either one held by an enabled
+// account, or the address held by another account, is a conflict. The
 // password is optional and stored only as an argon2id hash (REQ-AUTH-050); it
 // never enters the audit trail (REQ-AUTH-036).
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
@@ -173,10 +174,11 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "malformed JSON body")
 		return
 	}
-	if !RejectUnknownAttrs(w, supplied, "email", "display_name", "valid_days", "password") {
+	if !RejectUnknownAttrs(w, supplied, "username", "email", "display_name", "valid_days", "password") {
 		return
 	}
 	var body struct {
+		Username    *string `json:"username"`
 		Email       *string `json:"email"`
 		DisplayName *string `json:"display_name"`
 		ValidDays   *int    `json:"valid_days"`
@@ -187,15 +189,27 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "malformed JSON body")
 		return
 	}
-	if body.Email == nil || *body.Email == "" {
-		errBadRequest(w, "email is required")
+	if body.Username == nil || strings.TrimSpace(*body.Username) == "" {
+		errBadRequest(w, "username is required")
+		return
+	}
+	username := strings.TrimSpace(*body.Username)
+	if !validUsername(username) {
+		errBadRequest(w, "username must be 1–64 characters without @, spaces or control characters")
+		return
+	}
+	email := ""
+	if body.Email != nil {
+		email = strings.TrimSpace(*body.Email)
+	}
+	if email != "" && !validAddress(email) {
+		errBadRequest(w, "email is not a valid address")
 		return
 	}
 	if body.ValidDays != nil && *body.ValidDays < 0 {
 		errBadRequest(w, "valid_days must be >= 0 (0 = indefinite)")
 		return
 	}
-	email := *body.Email
 	displayName := ""
 	if body.DisplayName != nil {
 		displayName = *body.DisplayName
@@ -203,13 +217,24 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	validUntil := validUntilFromDays(derefInt(body.ValidDays), now)
 
-	existing, err := h.Store.GetUserByEmail(ctx, email)
+	existing, err := h.Store.GetUserByUsername(ctx, username)
 	if err != nil {
 		errInternal(w)
 		return
 	}
 	if existing != nil && existing.Enabled {
-		errConflict(w, "an enabled account with this email already exists")
+		errConflict(w, "an enabled account with this username already exists")
+		return
+	}
+	exceptID := int64(0)
+	if existing != nil {
+		exceptID = existing.ID
+	}
+	if taken, err := db.EmailTakenTx(ctx, h.Store.DB, email, exceptID); err != nil {
+		errInternal(w)
+		return
+	} else if taken {
+		errConflict(w, "another account already has this e-mail address")
 		return
 	}
 
@@ -231,8 +256,8 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	if validUntil.Valid {
 		validJSON = validUntil.String
 	}
-	reEnabled := existing != nil // a disabled account with this email
-	nu := &db.User{Email: email, DisplayName: displayName, Enabled: true,
+	reEnabled := existing != nil // a disabled account with this username
+	nu := &db.User{Username: username, Email: email, DisplayName: displayName, Enabled: true,
 		PasswordHash: hash, ValidUntil: validUntil, UILanguage: "en"}
 	if err := h.auditTx(ctx, func(tx *sql.Tx) error {
 		if !reEnabled {
@@ -250,6 +275,11 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 			displayName, nullStr(validUntil), existing.ID); err != nil {
 			return err
 		}
+		if email != "" && email != existing.Email {
+			if err := h.Store.UpdateUserIdentityTx(ctx, tx, existing.ID, existing.Username, email); err != nil {
+				return err
+			}
+		}
 		if hash.Valid {
 			return h.Store.SetUserPasswordHashTx(ctx, tx, existing.ID, hash)
 		}
@@ -258,7 +288,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		EventType: audit.UserCreated, Source: audit.SourceUI,
 		UserID: u.ID, Email: u.Email,
 		Details: map[string]any{
-			"email": email, "display_name": displayName,
+			"username": username, "email": nullableEmail(email), "display_name": displayName,
 			"re_enabled": reEnabled, "valid_until": validJSON,
 		},
 	}); err != nil {
@@ -270,6 +300,9 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		existing.DisplayName = displayName
 		existing.LastLoginAt = sql.NullString{}
 		existing.ValidUntil = validUntil
+		if email != "" {
+			existing.Email = email
+		}
 		if hash.Valid {
 			existing.PasswordHash = hash
 		}
@@ -321,18 +354,87 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "malformed JSON body")
 		return
 	}
-	if !RejectUnknownAttrs(w, supplied, "enabled", "is_admin", "valid_days", "password") {
+	if !RejectUnknownAttrs(w, supplied, "enabled", "is_admin", "valid_days", "password", "username", "email") {
 		return
 	}
 
 	now := time.Now().UTC()
 	next := *target
-	changes := map[string]any{"email": target.Email}
+	changes := map[string]any{"username": target.Username, "email": nullableEmail(target.Email)}
+	dirty := false // whether anything beyond the two naming keys is in changes
+	writesIdentity := false
 	writesEnabled := false
 	writesIsAdmin := false
 	writesValidUntil := false
 	var writesPassword sql.NullString
 	writePw := false
+
+	// Username and address (REQ-API-191, §2.15): validated and checked for uniqueness
+	// before anything is written; the keys' UNIQUE constraints back the check up.
+	if raw, present := supplied["username"]; present {
+		var v string
+		if err := json.Unmarshal(raw, &v); err != nil || !validUsername(v) {
+			errBadRequest(w, "username must be 1–64 characters without @, spaces or control characters")
+			return
+		}
+		v = strings.TrimSpace(v)
+		if v != target.Username {
+			taken, err := db.UsernameTakenTx(ctx, h.Store.DB, v, target.ID)
+			if err != nil {
+				errInternal(w)
+				return
+			}
+			if taken {
+				errConflict(w, "another account already has this username")
+				return
+			}
+			changes["username"] = map[string]any{"old": target.Username, "new": v}
+			next.Username = v
+			writesIdentity, dirty = true, true
+		}
+	}
+	if raw, present := supplied["email"]; present {
+		var v *string
+		if err := json.Unmarshal(raw, &v); err != nil {
+			errBadRequest(w, "email must be a string or null")
+			return
+		}
+		addr := ""
+		if v != nil {
+			addr = strings.TrimSpace(*v)
+		}
+		if addr != "" && !validAddress(addr) {
+			errBadRequest(w, "email is not a valid address")
+			return
+		}
+		if addr != target.Email {
+			if addr == "" {
+				// The e-mail second factor needs the address it sends to (REQ-AUTH-109).
+				tfa, err := h.Store.GetTFA(ctx, target.ID)
+				if err != nil {
+					errInternal(w)
+					return
+				}
+				if tfa != nil && tfa.Method == "email" {
+					errConflict(w, "the account's second factor is e-mail — reset it before removing the address")
+					return
+				}
+			} else {
+				taken, err := db.EmailTakenTx(ctx, h.Store.DB, addr, target.ID)
+				if err != nil {
+					errInternal(w)
+					return
+				}
+				if taken {
+					errConflict(w, "another account already has this e-mail address")
+					return
+				}
+			}
+			changes["email"] = map[string]any{"old": nullableEmail(target.Email), "new": nullableEmail(addr)}
+			next.Email = addr
+			writesIdentity, dirty = true, true
+		}
+	}
 
 	if raw, present := supplied["enabled"]; present {
 		var v bool
@@ -342,6 +444,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		if v != target.Enabled {
 			changes["enabled"] = map[string]any{"old": boolToIntJSON(target.Enabled), "new": boolToIntJSON(v)}
+			dirty = true
 			next.Enabled = v
 			writesEnabled = true
 			if v {
@@ -358,6 +461,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		if v != target.IsAdmin {
 			changes["is_admin"] = map[string]any{"old": boolToIntJSON(target.IsAdmin), "new": boolToIntJSON(v)}
+			dirty = true
 			next.IsAdmin = v
 			writesIsAdmin = true
 		}
@@ -378,6 +482,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 				newJSON = vu.String
 			}
 			changes["valid_until"] = map[string]any{"old": oldJSON, "new": newJSON}
+			dirty = true
 			next.ValidUntil = vu
 			writesValidUntil = true
 		}
@@ -405,6 +510,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 			writesPassword = sql.NullString{String: ph, Valid: true}
 		}
 		changes["password_changed"] = true // never the value (REQ-AUTH-036)
+		dirty = true
 	}
 
 	// Last-admin invariant (REQ-AUTH-068, REQ-API-136): when this call would
@@ -414,7 +520,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	// count-then-write down to zero administrators.
 	demote := target.Enabled && target.IsAdmin && !(next.Enabled && next.IsAdmin)
 
-	if len(changes) > 1 { // more than just "email"
+	if dirty {
 		tx, err := h.Store.DB.BeginTx(ctx, nil)
 		if err != nil {
 			errInternal(w)
@@ -448,6 +554,13 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 					errConflict(w, "at least one enabled administrator must remain")
 					return
 				}
+			}
+		}
+		if writesIdentity {
+			// An applied rename or address change keeps the session epoch (REQ-API-191).
+			if err := h.Store.UpdateUserIdentityTx(ctx, tx, target.ID, next.Username, next.Email); err != nil {
+				errInternal(w)
+				return
 			}
 		}
 		if writePw {

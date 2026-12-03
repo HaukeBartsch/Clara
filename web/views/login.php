@@ -95,11 +95,11 @@ use Clara\View;
         <?= $view->csrfField() ?>
         <input type="hidden" name="next" value="<?= View::e($next ?? '/') ?>">
 
-        <!-- One field takes an address or the login name in front of the "@", which the
-             API expands to the account it belongs to (REQ-AUTH-087). That is why it is not
-             type="email": a browser would reject a bare username before submitting, and no
-             server-side check needs the shape. It stays named "email" because that is what
-             it usually holds and what the API calls the value. -->
+        <!-- One field takes a username or an address; the API resolves a value with "@"
+             by address and anything else by username (REQ-AUTH-087, §2.15). That is why it
+             is not type="email": a browser would reject a bare username before submitting.
+             The form field keeps its historic name "email"; PHP sends it to the API as
+             `identifier`. -->
         <div class="mb-3">
             <label class="form-label" for="login-email"><?= View::e($view->t('login.identifier')) ?></label>
             <input class="form-control" type="text" id="login-email" name="email" required

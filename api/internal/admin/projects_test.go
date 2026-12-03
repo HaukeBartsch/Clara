@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -150,6 +151,39 @@ func TestProjectsCreateValidation(t *testing.T) {
 // TestProjectsListVisibility: is_admin sees every project with dashboard
 // counts; a member sees only their own; everyone else sees nothing
 // (REQ-AUTH-026, REQ-API-049/007).
+// Concurrent creates with one name: the check before the transaction can pass for
+// all of them, and the unique index refuses all but one insert. The losers are told
+// the name is taken (409), never an internal error.
+func TestProjectsCreateConcurrentSameName(t *testing.T) {
+	e := newEnv(t)
+	admin := e.mustAdmin("admin@example.org")
+	body := map[string]any{"project_name": "RACE", "participant_names": "R[0-9]+"}
+	codes := make(chan int, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < cap(codes); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes <- e.do("POST", "/api/v1/projects", body, admin).Code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	created := 0
+	for code := range codes {
+		switch code {
+		case http.StatusCreated:
+			created++
+		case http.StatusConflict:
+		default:
+			t.Errorf("concurrent create answered %d, want 201 or 409", code)
+		}
+	}
+	if created != 1 {
+		t.Errorf("created = %d, want 1", created)
+	}
+}
+
 func TestProjectsListVisibility(t *testing.T) {
 	e := newEnv(t)
 	admin := e.mustAdmin("admin@example.org")

@@ -68,7 +68,7 @@ test.describe("export (M6)", () => {
     await admin(request, "PUT", `${base}/instrument-event-mapping`, { arm_num: 2, mapping: { instrument: ["visit_arm_2"] } })
     await admin(request, "POST", `${base}/roles`, { name: "exporter", project_admin: false, grants: [],
       arms: { "1": { data: "view_edit", export: "export_full" }, "2": { data: "view_edit", export: "export_de_identified" } } })
-    const user = await admin(request, "POST", "/api/v1/users", { email: memberEmail, display_name: "Exporter", password: memberPassword })
+    const user = await admin(request, "POST", "/api/v1/users", { username: memberEmail.split("@")[0], email: memberEmail, display_name: "Exporter", password: memberPassword })
     await admin(request, "PUT", `${base}/users/${user.id}`, { role: "exporter" })
     const { token } = await admin(request, "PUT", `${base}/users/1`, { role: null })
     const imported = await request.post(`${API_URL}/api/`, { form: {

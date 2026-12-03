@@ -48,6 +48,13 @@ func (h *Handler) registerAuth(mux *http.ServeMux) {
 // guards, so the challenge completes without the password being typed twice or
 // stored anywhere (REQ-API-131, firstfactor.go).
 type loginRequest struct {
+	// Identifier is what the credential form was given: a username or an address
+	// (source local, and every call carrying attempts — REQ-AUTH-087).
+	Identifier string `json:"identifier"`
+	// Username and Email are the directory's answer on the ldap leg: the entry's
+	// UID_ATTR and EMAIL_ATTR values (REQ-AUTH-107). Email doubles as the identifier of
+	// a caller that still sends the pre-0026 body.
+	Username    string            `json:"username"`
 	Email       string            `json:"email"`
 	Source      string            `json:"source"`
 	Provider    string            `json:"provider"`
@@ -66,31 +73,10 @@ type loginRequest struct {
 	AssertionNonce    string `json:"assertion_nonce"`
 	AuthorizationCode string `json:"authorization_code"`
 	CodeVerifier      string `json:"code_verifier"`
-}
 
-// resolveLoginIdentifier canonicalizes what the credential form was given. An
-// address is the identity already and passes through untouched; a login name —
-// the part before "@", which the sign-in page accepts beside an address
-// (REQ-AUTH-087) — is expanded to the single stored address it belongs to.
-//
-// Canonicalizing here, before the lockout check and the audit entry, is the
-// point: keyed on the raw string a caller typed, `hbar` would be a second
-// budget for someone already locked out of `hbar@institution.edu`, and the
-// guessing trail would name a spelling instead of an account.
-//
-// An unknown or ambiguous name resolves to itself, which matches no row, so it
-// is refused exactly as an unknown address is — the shorthand adds no way to
-// ask whether an account exists (§2.6).
-func (h *Handler) resolveLoginIdentifier(ctx context.Context, raw string) string {
-	id := strings.ToLower(strings.TrimSpace(raw))
-	if id == "" || strings.Contains(id, "@") {
-		return raw
-	}
-	u, err := h.Store.GetUserByLocalPart(ctx, id)
-	if err != nil || u == nil {
-		return id
-	}
-	return u.Email
+	// lock is the Sequence E key this request counts against (§2.15): the account's
+	// username key once the account is known. Set by the handler, never decoded.
+	lock string
 }
 
 // login implements POST /api/v1/auth/login (REQ-AUTH-016) with the processing order of
@@ -107,37 +93,61 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "source must be one of oauth2, ldap, local")
 		return
 	}
-	if body.Source != "oauth2" && strings.TrimSpace(body.Email) == "" {
-		errBadRequest(w, "email is required")
-		return
-	}
 	ctx := r.Context()
 
-	// The credential form accepts a login name in place of an address
-	// (REQ-AUTH-087). Expand it before anything keys on it — the lockout below,
-	// the audit entry, the account lookup — so the shorthand is one identity and
-	// not a spare guessing budget.
-	if body.Source != "oauth2" && body.Email != "" {
-		body.Email = h.resolveLoginIdentifier(ctx, body.Email)
-	}
-
-	// A browser login knows its email before credential verification on local and
-	// LDAP paths. For OIDC, only the verified ID token supplies the identity, so its
-	// address lockout check follows provider verification rather than trusting a
-	// caller-supplied email.
-	if body.Source != "oauth2" && body.Email != "" && h.lockouts.locked(body.Email, time.Now()) {
-		h.loginFailure(ctx, &body, "rate_limited")
-		APIError(w, http.StatusTooManyRequests, "rate_limited",
-			"too many failed attempts for this address — try again later")
-		return
+	// Who is signing in (Authentication_Authorization_Design.md §2.15). A credential
+	// form value — source local, and the record of a failed race — is resolved by
+	// address or username (Sequence F); a directory's answer by the resolution order of
+	// REQ-AUTH-108; a provider's only after its assertion is verified (Sequence J).
+	var (
+		u             *db.User
+		ident         signInIdentity
+		resolvedBySub bool
+		assertion     *verifiedAssertion
+	)
+	credential := body.Source == "local" || len(body.Attempts) > 0
+	switch {
+	case credential:
+		typed := body.Identifier
+		if strings.TrimSpace(typed) == "" {
+			typed = body.Email // the pre-0026 body named the identifier `email`
+		}
+		if strings.TrimSpace(typed) == "" {
+			errBadRequest(w, "identifier is required")
+			return
+		}
+		var err error
+		if u, body.lock, err = h.resolveCredential(ctx, typed); err != nil {
+			errInternal(w)
+			return
+		}
+		// The audit entry names the account when the identifier resolved, else keeps
+		// what was typed (Audit_Logging_Design.md §3 "Accounts in details").
+		if u != nil {
+			body.Username, body.Email = u.Username, u.Email
+		} else {
+			body.Username, body.Email = "", strings.TrimSpace(typed)
+		}
+	case body.Source == "ldap":
+		if strings.TrimSpace(body.Username) == "" && strings.TrimSpace(body.Email) == "" {
+			errBadRequest(w, "username is required")
+			return
+		}
+		var ok bool
+		if ident, ok = ldapIdentity(body.Username, body.Email); !ok {
+			// Neither a valid UID_ATTR value nor an address to derive one from.
+			h.loginFailure(ctx, &body, "username_invalid")
+			APIError(w, http.StatusUnauthorized, "account_not_found", "the directory entry names no usable username")
+			return
+		}
+		body.Username, body.Email = ident.Username, ident.Email
 	}
 
 	// Sequence J (REQ-AUTH-076, DEV-AUTH-18): on the oauth2 leg the provider's own
 	// signature is satisfied first. The order is the point — no user row is read, no
 	// active check runs and no session material is issued on an unproven assertion,
 	// which is what "PHP vouches for it" used to mean (finding F8).
-	var assertion *verifiedAssertion
-	if body.Source == "oauth2" {
+	if body.Source == "oauth2" && !credential {
 		token, failure := h.exchangeOAuthCode(r, body.Provider, body.AuthorizationCode, body.CodeVerifier)
 		if failure != nil {
 			h.loginFailureExtra(ctx, &body, failure.reason, nil)
@@ -151,40 +161,22 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		assertion = a
-		body.Email = assertion.Email
-	}
-	if body.Email != "" && h.lockouts.locked(body.Email, time.Now()) {
-		h.loginFailure(ctx, &body, "rate_limited")
-		APIError(w, http.StatusTooManyRequests, "rate_limited",
-			"too many failed attempts for this address — try again later")
-		return
-	}
+		p, _ := h.providerByIssuer(assertion.Issuer)
+		ident = assertionIdentity(assertion, p.LinkByUsername)
+		// Never the body's values: the identity is the verified assertion's.
+		body.Username, body.Email = ident.Username, ident.Email
 
-	// The address a provider login is judged by is the one its assertion verified, not
-	// the string that arrived beside it. DEV-AUTH-15 narrowed bootstrap promotion
-	// precisely because an IdP-controlled mail attribute could name the administrator,
-	// and re-opening that through a body field would be a poor way to spend a signature.
-	bootstrapEmail := body.Email
-	if assertion != nil {
-		bootstrapEmail = assertion.Email
-	}
-
-	// Step 8 (REQ-AUTH-080): the account is the one this provider subject is bound to;
-	// only when no such binding exists does the address get consulted. Preferring the
-	// binding over the address is what stops a mail attribute edited or reassigned at
-	// the identity provider from moving an account into different hands.
-	var (
-		u             *db.User
-		resolvedBySub bool
-	)
-	if assertion != nil {
-		link, err := h.Store.GetProviderLinkBySubject(ctx, assertion.Issuer, assertion.Subject)
+		// Step 1 (REQ-AUTH-080, §2.15): the account is the one this provider subject is
+		// bound to; only when no such binding exists do the address and the username get
+		// consulted. Preferring the binding is what stops a mail attribute edited or
+		// reassigned at the identity provider from moving an account into different hands.
+		link2, err := h.Store.GetProviderLinkBySubject(ctx, assertion.Issuer, assertion.Subject)
 		if err != nil {
 			errInternal(w)
 			return
 		}
-		if link != nil {
-			u, err = h.Store.GetUser(ctx, link.UserID)
+		if link2 != nil {
+			u, err = h.Store.GetUser(ctx, link2.UserID)
 			if err != nil {
 				errInternal(w)
 				return
@@ -193,6 +185,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 				// The binding names an account that no longer exists. Falling back to the
 				// address would give this provider identity to whoever holds the mailbox
 				// now, so it fails closed and stays an administrator's decision.
+				body.lock = ident.lockKey()
 				h.loginFailureExtra(ctx, &body, "account_not_found", assertion.auditDetails())
 				APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this identity")
 				return
@@ -200,13 +193,49 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			resolvedBySub = true
 		}
 	}
-	if !resolvedBySub {
-		var err error
-		u, err = h.Store.GetUserByEmail(ctx, body.Email)
+
+	// Steps 2–3 (REQ-AUTH-108): by address, then by an asserted username the source may
+	// link by. A derived username never links.
+	if !credential && u == nil {
+		found, reason, err := h.resolveSignIn(ctx, ident)
 		if err != nil {
 			errInternal(w)
 			return
 		}
+		if reason != "" {
+			body.lock = ident.lockKey()
+			h.loginFailureExtra(ctx, &body, reason, assertion.auditDetails())
+			APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this identity")
+			return
+		}
+		u = found
+	}
+	if !credential {
+		if u != nil {
+			body.lock = lockKey(u)
+			body.Username = u.Username
+		} else {
+			body.lock = ident.lockKey()
+		}
+	}
+
+	// Sequence E: one lockout key per account, checked before any credential is
+	// examined on the local leg and after verification on the oauth2 leg (§2.5).
+	if body.lock != "" && h.lockouts.locked(body.lock, time.Now()) {
+		h.loginFailure(ctx, &body, "rate_limited")
+		APIError(w, http.StatusTooManyRequests, "rate_limited",
+			"too many failed attempts for this account — try again later")
+		return
+	}
+
+	// The address a provider login is judged by is the one its assertion verified, not
+	// the string that arrived beside it. DEV-AUTH-15 narrowed bootstrap promotion
+	// precisely because an IdP-controlled mail attribute could name the administrator,
+	// and re-opening that through a body field would be a poor way to spend a signature.
+	// A disregarded address is not compared either (§2.15).
+	bootstrapEmail := body.Email
+	if credential && u == nil && !strings.Contains(bootstrapEmail, "@") {
+		bootstrapEmail = ""
 	}
 
 	// A call carrying attempts is the record of a *failed* named-source
@@ -230,7 +259,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if body.Source == "local" {
 		if u == nil {
 			h.loginFailure(ctx, &body, "account_not_found")
-			APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this email")
+			APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this identifier")
 			return
 		}
 		switch {
@@ -251,7 +280,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			}
 		case !u.PasswordHash.Valid || !passhash.Verify(u.PasswordHash.String, body.Password):
 			h.loginFailure(ctx, &body, "bad_credentials")
-			APIError(w, http.StatusUnauthorized, "bad_password", "invalid email or password")
+			APIError(w, http.StatusUnauthorized, "bad_password", "invalid username or password")
 			return
 		}
 	} else if u == nil && !h.isBootstrapEmail(bootstrapEmail) {
@@ -265,7 +294,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		if assertion != nil {
 			displayName = assertion.DisplayName
 		}
-		created, reason, err := h.signInAccount(ctx, &body, displayName)
+		created, reason, err := h.signInAccount(ctx, &body, ident, displayName)
 		if err != nil {
 			errInternal(w)
 			return
@@ -276,10 +305,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.loginFailure(ctx, &body, reason)
 			}
-			APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this email")
+			APIError(w, http.StatusUnauthorized, "account_not_found", "no account for this identity")
 			return
 		}
 		u = created
+		body.lock, body.Username = lockKey(u), u.Username
 	}
 
 	// A binding for a different subject on the account the address names is two
@@ -324,6 +354,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			errInternal(w)
 			return
 		}
+		body.lock, body.Username = lockKey(u), u.Username
 	}
 
 	// Step 1 (Authentication_Authorization_Design.md §4.4): account-active
@@ -360,7 +391,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 
 	// Steps 3–5: stamp auth_source + last_login_at (REQ-AUTH-005), audit
 	// login_success with the source (§3.1), respond with the user object.
-	h.lockouts.success(body.Email) // a success clears the counter (§2.5)
+	h.lockouts.success(body.lock) // a success clears the counter (§2.5)
 	if err := h.Store.TouchLastLogin(ctx, u.ID, body.Source); err != nil {
 		errInternal(w)
 		return
@@ -382,7 +413,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	u.LastLoginAt = sql.NullString{String: now.Format("2006-01-02 15:04:05"), Valid: true}
 	u.AuthSource = body.Source
-	details := map[string]any{"source": body.Source, "display_name": u.DisplayName}
+	details := map[string]any{"source": body.Source, "username": u.Username, "display_name": u.DisplayName}
 	if body.Provider != "" {
 		details["provider"] = body.Provider
 	}
@@ -410,43 +441,34 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.userObject(ctx, u, now)) // tfa_method per REQ-API-116
 }
 
-// signInAccount resolves the account of an LDAP or OAuth2 sign-in whose address
-// matched no row exactly (REQ-AUTH-091). An account whose address differs only in
-// case is that person's account — a directory's `mail` attribute, a provider's
-// email claim and an administrator's typing need not agree on capitals — and is
-// returned as it is, disabled or not: the active rule judges it next, and a
-// disable sticks. Two such accounts are ambiguous and refused. With none, the
-// account is created: enabled, not an administrator, no password, in no project,
-// `auth_source` the sign-in's source, its display name the directory entry's or
-// the provider's; user_created records it with `automatic: true` in the same
-// transaction. On the oauth2 leg the caller has already verified the assertion
-// the address and the name come from (Sequence J); the provider subject binding
-// follows at the end of the login like any first verified sign-in.
+// signInAccount creates the account of an LDAP or OAuth2 sign-in that resolution steps
+// 1–3 did not find (REQ-AUTH-108 step 4, REQ-AUTH-091): enabled, not an administrator,
+// no password, in no project, `auth_source` the sign-in's source. It carries the
+// sign-in's username, its usable address if any (its key is free, since step 2 missed)
+// and the directory entry's or the provider's display name, falling back to the
+// username; user_created records it with `automatic: true` in the same transaction. On
+// the oauth2 leg the caller has already verified the assertion the identity comes from
+// (Sequence J); the provider subject binding follows at the end of the login like any
+// first verified sign-in.
 //
-// It returns nil and a login_failure reason when it refuses. A first sign-in
-// racing a second one for the same address loses the insert to the UNIQUE
-// constraint and reads the winner's row.
-func (h *Handler) signInAccount(ctx context.Context, body *loginRequest, displayName string) (*db.User, string, error) {
-	email := strings.TrimSpace(body.Email)
-	if !plausibleAddress(email) {
-		// A directory's or provider's answer is an address (ldap_attempt.php refuses an
-		// entry without one); a value that is not one names nobody to create.
-		return nil, "account_not_found", nil
-	}
-	folded, n, err := h.Store.GetUserByEmailFold(ctx, email)
-	if err != nil {
-		return nil, "", err
-	}
-	switch {
-	case n == 1:
-		return folded, "", nil
-	case n > 1:
-		return nil, "account_ambiguous", nil
+// An asserted username whose key another account holds is refused `username_taken` and
+// nothing is written (§2.15) — linking to it is step 3's decision, already made. A
+// derived username takes the first free suffix. A first sign-in racing a second one of
+// the same person loses the insert to a UNIQUE key and reads the winner's row.
+func (h *Handler) signInAccount(ctx context.Context, body *loginRequest, id signInIdentity, displayName string) (*db.User, string, error) {
+	if id.Asserted {
+		taken, err := db.UsernameTakenTx(ctx, h.Store.DB, id.Username, 0)
+		if err != nil {
+			return nil, "", err
+		}
+		if taken {
+			return nil, "username_taken", nil
+		}
 	}
 
 	display := strings.TrimSpace(displayName)
 	if display == "" {
-		display = email[:strings.IndexByte(email, '@')]
+		display = id.Username
 	}
 	if len(display) > 255 {
 		// Cut on a character boundary: a name is UTF-8 (æ, ø, å are two bytes).
@@ -456,41 +478,63 @@ func (h *Handler) signInAccount(ctx context.Context, body *loginRequest, display
 		}
 		display = display[:cut]
 	}
-	nu := &db.User{Email: email, DisplayName: display, Enabled: true, AuthSource: body.Source, UILanguage: "en"}
+	nu := &db.User{Email: id.Email, DisplayName: display, Enabled: true, AuthSource: body.Source, UILanguage: "en"}
 	tx, err := h.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
 	}
 	defer tx.Rollback()
-	id, err := h.Store.CreateUserTx(ctx, tx, nu)
+	var newID int64
+	if id.Asserted {
+		nu.Username = id.Username
+		newID, err = h.Store.CreateUserTx(ctx, tx, nu)
+	} else {
+		newID, err = h.Store.CreateUserDerivedTx(ctx, tx, nu, id.Username)
+	}
 	if err != nil {
-		// The UNIQUE address: a concurrent first sign-in created the row first.
+		// A UNIQUE key: a concurrent first sign-in created the row first.
 		_ = tx.Rollback()
-		existing, lookupErr := h.Store.GetUserByEmail(ctx, email)
-		if lookupErr != nil || existing == nil {
+		existing, _, lookupErr := h.resolveSignIn(ctx, id)
+		if lookupErr != nil {
 			return nil, "", err
 		}
-		return existing, "", nil
+		if existing != nil {
+			return existing, "", nil
+		}
+		if id.Asserted {
+			if taken, _ := db.UsernameTakenTx(ctx, h.Store.DB, id.Username, 0); taken {
+				return nil, "username_taken", nil
+			}
+		}
+		return nil, "", err
 	}
-	nu.ID = id
+	nu.ID = newID
 	details := map[string]any{
-		"email": email, "display_name": display, "re_enabled": false, "valid_until": nil,
-		"automatic": true, "source": body.Source,
+		"username": nu.Username, "email": nullableEmail(id.Email), "display_name": display,
+		"re_enabled": false, "valid_until": nil, "automatic": true, "source": body.Source,
 	}
 	if body.Provider != "" {
 		details["provider"] = body.Provider
 	}
 	if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
 		EventType: audit.UserCreated, Source: audit.SourceUI,
-		UserID: id, Email: email, Details: details,
+		UserID: newID, Email: id.Email, Details: details,
 	}); err != nil {
 		return nil, "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, "", err
 	}
-	stored, err := h.Store.GetUser(ctx, id)
+	stored, err := h.Store.GetUser(ctx, newID)
 	return stored, "", err
+}
+
+// nullableEmail is an address for an audit payload: null for an account without one.
+func nullableEmail(email string) any {
+	if email == "" {
+		return nil
+	}
+	return email
 }
 
 // plausibleAddress is the shape check for an address a directory returned: one
@@ -531,47 +575,55 @@ func (h *Handler) isBootstrapEmail(email string) bool {
 // presents in place of the password, so no layer has to hold one (REQ-API-131).
 func (h *Handler) verifyPassword(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Identifier string `json:"identifier"`
+		Email      string `json:"email"` // the pre-0026 name of identifier
+		Password   string `json:"password"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		errBadRequest(w, "malformed JSON body")
 		return
 	}
-	if strings.TrimSpace(body.Email) == "" {
-		errBadRequest(w, "email is required")
+	typed := body.Identifier
+	if strings.TrimSpace(typed) == "" {
+		typed = body.Email
+	}
+	if strings.TrimSpace(typed) == "" {
+		errBadRequest(w, "identifier is required")
 		return
 	}
 	ctx := r.Context()
 
-	// Same canonicalization as login (REQ-AUTH-087): this endpoint carries the
-	// lockout for the credential race, so a login name has to reach it already
-	// expanded to the address it is short for.
-	body.Email = h.resolveLoginIdentifier(ctx, body.Email)
-
-	// Sequence E before any credential probing (security finding F1): the
-	// web login fires this endpoint first, so without the check here an
-	// attacker could guess indefinitely without ever reaching login's lock.
-	if h.lockouts.locked(body.Email, time.Now()) {
-		h.verifyFailure(ctx, body.Email, "rate_limited")
-		APIError(w, http.StatusTooManyRequests, "rate_limited",
-			"too many failed attempts for this address — try again later")
-		return
-	}
-
-	u, err := h.Store.GetUserByEmail(ctx, body.Email)
+	// Same resolution as login (Sequence F, REQ-AUTH-087): this endpoint carries the
+	// lockout for the credential race, so the key has to be the account's, however it
+	// was spelled.
+	u, key, err := h.resolveCredential(ctx, typed)
 	if err != nil {
 		errInternal(w)
 		return
 	}
+	who, addr := "", strings.TrimSpace(typed)
+	if u != nil {
+		who, addr = u.Username, u.Email
+	}
+
+	// Sequence E before any credential probing (security finding F1): the
+	// web login fires this endpoint first, so without the check here an
+	// attacker could guess indefinitely without ever reaching login's lock.
+	if h.lockouts.locked(key, time.Now()) {
+		h.verifyFailure(ctx, who, addr, "rate_limited")
+		APIError(w, http.StatusTooManyRequests, "rate_limited",
+			"too many failed attempts for this account — try again later")
+		return
+	}
+
 	if u == nil || !u.PasswordHash.Valid || !passhash.Verify(u.PasswordHash.String, body.Password) {
 		// Count toward the lock and leave the audit trail (security finding
 		// F1); an unknown account counts identically, so neither outcome is
 		// distinguishable (§2.6). A rate_limited rejection never counts —
 		// a locked address must not extend its own lockout (REQ-AUTH-035).
-		h.lockouts.failure(body.Email, time.Now())
-		h.verifyFailure(ctx, body.Email, "bad_password")
-		APIError(w, http.StatusUnauthorized, "bad_password", "invalid email or password")
+		h.lockouts.failure(key, time.Now())
+		h.verifyFailure(ctx, who, addr, "bad_password")
+		APIError(w, http.StatusUnauthorized, "bad_password", "invalid username or password")
 		return
 	}
 
@@ -616,12 +668,25 @@ func (h *Handler) verifyPassword(w http.ResponseWriter, r *http.Request) {
 // caller exactly where the attempt is a credential failure, never for a
 // rate_limited rejection (REQ-AUTH-035). Reason vocabulary per §3.1; never
 // the password (REQ-AUTH-036).
-func (h *Handler) verifyFailure(ctx context.Context, email, reason string) {
+func (h *Handler) verifyFailure(ctx context.Context, username, email, reason string) {
+	details := map[string]any{"source": "local", "email": email, "reason": reason}
+	if username != "" {
+		details["username"] = username
+	}
 	_ = h.Audit.Insert(ctx, audit.Entry{
 		EventType: audit.LoginFailure, Source: audit.SourceUI,
-		Email:   email,
-		Details: map[string]any{"source": "local", "email": email, "reason": reason},
+		Email:   auditAddress(email),
+		Details: details,
 	})
+}
+
+// auditAddress is the value for the audit row's fixed email column: an address, or
+// nothing — a typed username is not one (Audit_Logging_Design.md §3).
+func auditAddress(s string) string {
+	if strings.Contains(s, "@") {
+		return s
+	}
+	return ""
 }
 
 // loginFailure writes the login_failure entry (§3.1): source, email and a
@@ -648,6 +713,10 @@ var providerSideReasons = map[string]bool{
 	reasonProviderUnavail:  true,
 	reasonIssuerMismatch:   true,
 	reasonUnknownProvider:  true,
+	// The source's answer names no usable or no free username: a directory or provider
+	// configuration matter, not a guessed credential (§2.15).
+	reasonUsernameInvalid: true,
+	"username_taken":      true,
 }
 
 // loginFailureExtra records a refused login with details beyond the standard set.
@@ -659,8 +728,8 @@ func (h *Handler) loginFailureExtra(ctx context.Context, body *loginRequest, rea
 	// The lockout rejection must not extend itself, and neither does a stale
 	// first-factor handle: taking a minute over a code is not a credential
 	// attempt, and it must not spend the address's lockout budget (REQ-AUTH-035).
-	if !providerSideReasons[reason] {
-		h.lockouts.failure(body.Email, time.Now())
+	if !providerSideReasons[reason] && body.lock != "" {
+		h.lockouts.failure(body.lock, time.Now())
 	}
 	if len(body.Attempts) > 0 {
 		switch reason {
@@ -674,6 +743,9 @@ func (h *Handler) loginFailureExtra(ctx context.Context, body *loginRequest, rea
 		}
 	}
 	details := map[string]any{"source": body.Source, "email": body.Email, "reason": reason}
+	if body.Username != "" {
+		details["username"] = body.Username
+	}
 	if body.SourceName != "" {
 		details["source_name"] = body.SourceName // REQ-AUTH-067
 	}
@@ -685,7 +757,7 @@ func (h *Handler) loginFailureExtra(ctx context.Context, body *loginRequest, rea
 	}
 	_ = h.Audit.Insert(ctx, audit.Entry{
 		EventType: audit.LoginFailure, Source: audit.SourceUI,
-		Email:   body.Email,
+		Email:   auditAddress(body.Email),
 		Details: details,
 	})
 }
@@ -732,7 +804,7 @@ func (h *Handler) failedRace(ctx context.Context, w http.ResponseWriter, body *l
 	}
 
 	h.loginFailure(ctx, body, "bad_password")
-	APIError(w, http.StatusUnauthorized, "bad_password", "invalid email or password")
+	APIError(w, http.StatusUnauthorized, "bad_password", "invalid username or password")
 }
 
 // allAttemptsUnreachable reports whether every attempt of a race settled as

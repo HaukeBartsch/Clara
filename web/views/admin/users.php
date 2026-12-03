@@ -7,11 +7,13 @@
  * assets/js/admin.js opens the §3.5 confirmation before the form is sent.
  *
  * The list is one page of a server-side search (REQ-API-186): a GET filter form (search by
- * address or name, sign-in source, "in no project", order) above the table, and Previous/Next
+ * username, address or name, sign-in source, "in no project", order) above the table, and Previous/Next
  * below it. Every row form carries the list's query as `back`, so an action returns to the
  * same filtered page.
  *
- * A password never comes back into this page: the create form keeps email, name and validity
+ * Accounts are named by username; the address is optional (§2.15, REQ-UI-011/089).
+ *
+ * A password never comes back into this page: the create form keeps username, address, name and validity
  * after a refusal, never the password (REQ-AUTH-036).
  */
 
@@ -43,12 +45,20 @@ $statusClass = [
           autocomplete="off" data-clara-create-user>
         <?= $view->csrfField() ?>
         <div class="row g-2">
-            <div class="col-md-6">
-                <label class="form-label" for="user-email"><?= View::e($view->t('admin.users.email')) ?></label>
-                <input class="form-control form-control-sm" type="email" id="user-email" name="email" required
-                       value="<?= View::e($form['email'] ?? '') ?>">
+            <div class="col-md-4">
+                <label class="form-label" for="user-username"><?= View::e($view->t('admin.users.username')) ?></label>
+                <input class="form-control form-control-sm" type="text" id="user-username" name="username" required
+                       maxlength="64" pattern="[^@\s]+" autocapitalize="none" spellcheck="false"
+                       value="<?= View::e($form['username'] ?? '') ?>">
+                <div class="form-text"><?= View::e($view->t('admin.users.username_help')) ?></div>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
+                <label class="form-label" for="user-email"><?= View::e($view->t('admin.users.email')) ?></label>
+                <input class="form-control form-control-sm" type="email" id="user-email" name="email"
+                       value="<?= View::e($form['email'] ?? '') ?>">
+                <div class="form-text"><?= View::e($view->t('admin.users.email_optional_help')) ?></div>
+            </div>
+            <div class="col-md-4">
                 <label class="form-label" for="user-name"><?= View::e($view->t('admin.users.display_name')) ?></label>
                 <input class="form-control form-control-sm" type="text" id="user-name" name="display_name" required
                        value="<?= View::e($form['display_name'] ?? '') ?>">
@@ -95,7 +105,8 @@ $statusClass = [
     <div class="col-6 col-md-2">
         <label class="form-label mb-0 small" for="users-sort"><?= View::e($view->t('admin.users.filter.sort')) ?></label>
         <select class="form-select form-select-sm" id="users-sort" name="sort">
-            <option value=""><?= View::e($view->t('admin.users.filter.sort_email')) ?></option>
+            <option value=""><?= View::e($view->t('admin.users.filter.sort_username')) ?></option>
+            <option value="email"<?= $filters['sort'] === 'email' ? ' selected' : '' ?>><?= View::e($view->t('admin.users.filter.sort_email')) ?></option>
             <option value="created"<?= $filters['sort'] === 'created' ? ' selected' : '' ?>><?= View::e($view->t('admin.users.filter.sort_created')) ?></option>
         </select>
     </div>
@@ -127,6 +138,7 @@ $statusClass = [
     <table class="table table-sm align-middle clara-users">
         <thead>
         <tr>
+            <th scope="col"><?= View::e($view->t('admin.users.username')) ?></th>
             <th scope="col"><?= View::e($view->t('admin.users.email')) ?></th>
             <th scope="col"><?= View::e($view->t('admin.users.display_name')) ?></th>
             <th scope="col"><?= View::e($view->t('admin.users.status')) ?></th>
@@ -142,12 +154,15 @@ $statusClass = [
         </thead>
         <tbody>
         <?php if ($users === []): ?>
-            <tr><td colspan="11" class="clara-region-empty"><?= View::e($view->t($filtered ? 'admin.users.no_match' : 'admin.users.empty')) ?></td></tr>
+            <tr><td colspan="12" class="clara-region-empty"><?= View::e($view->t($filtered ? 'admin.users.no_match' : 'admin.users.empty')) ?></td></tr>
         <?php endif; ?>
         <?php foreach ($users as $user): ?>
             <?php
             $id = (int) ($user['id'] ?? 0);
-            $email = (string) ($user['email'] ?? '');
+            $email = is_string($user['email'] ?? null) ? $user['email'] : '';
+            $username = (string) ($user['username'] ?? '');
+            // What a confirmation or a flash line calls the account (display only).
+            $who = $username !== '' ? $username : $email;
             $status = (string) ($user['status'] ?? '');
             $enabled = !empty($user['enabled']);
             $isAdmin = !empty($user['is_admin']);
@@ -159,11 +174,12 @@ $statusClass = [
                 : (($user['automatic_region_source'] ?? '') === 'assignment' ? 'assignment' : 'provider');
             ?>
             <tr class="<?= $status === 'auto_disabled' ? 'table-danger' : '' ?>" data-user-id="<?= $id ?>">
-                <td><?= View::e($email) ?>
+                <td><?= View::e($username) ?>
                     <?php if ($isAdmin): ?>
                         <span class="badge text-bg-primary ms-1"><?= View::e($view->t('admin.users.admin_badge')) ?></span>
                     <?php endif; ?>
                 </td>
+                <td><?= $email !== '' ? View::e($email) : '<span class="text-body-secondary">' . View::e($view->t('admin.users.no_email')) . '</span>' ?></td>
                 <td><?= View::e($user['display_name'] ?? '') ?></td>
                 <td>
                     <span class="badge <?= $statusClass[$status] ?? 'text-bg-light' ?>"><?= View::e(isset($statusClass[$status]) ? $view->t('admin.users.status.' . $status) : $status) ?></span>
@@ -189,10 +205,10 @@ $statusClass = [
                         <div class="card card-body mt-1 text-start small">
                             <?php // enable / disable (§5.1): disabling confirms, naming the token consequence ?>
                             <form method="post" action="/admin?section=users&amp;action=user_enabled" class="mb-2"
-                                  <?= $enabled ? 'data-clara-confirm="' . View::e($view->t('admin.users.confirm_disable', ['email' => $email])) . '"' : '' ?>>
+                                  <?= $enabled ? 'data-clara-confirm="' . View::e($view->t('admin.users.confirm_disable', ['email' => $who])) . '"' : '' ?>>
                                 <?= $view->csrfField() ?>
                                 <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                 <input type="hidden" name="enabled" value="<?= $enabled ? '0' : '1' ?>">
                                 <button class="btn btn-sm <?= $enabled ? 'btn-outline-danger' : 'btn-outline-success' ?>" type="submit">
                                     <?= View::e($view->t($enabled ? 'admin.users.disable' : 'admin.users.enable')) ?>
@@ -202,7 +218,7 @@ $statusClass = [
                             <form method="post" action="/admin?section=users&amp;action=user_validity" class="mb-2 d-flex gap-1 align-items-end">
                                 <?= $view->csrfField() ?>
                                 <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                 <div>
                                     <label class="form-label mb-0" for="valid-<?= $id ?>"><?= View::e($view->t('admin.users.valid_days')) ?></label>
                                     <input class="form-control form-control-sm" type="number" min="0" step="1" id="valid-<?= $id ?>" name="valid_days" value="0">
@@ -210,10 +226,31 @@ $statusClass = [
                                 <button class="btn btn-sm btn-outline-secondary" type="submit"><?= View::e($view->t('admin.users.set_validity')) ?></button>
                             </form>
 
+                            <?php // username and address (REQ-API-191, REQ-UI-089) ?>
+                            <form method="post" action="/admin?section=users&amp;action=user_identity" class="mb-2" autocomplete="off">
+                                <?= $view->csrfField() ?>
+                                <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
+                                <input type="hidden" name="email" value="<?= View::e($who) ?>">
+                                <div class="fw-semibold mb-1"><?= View::e($view->t('admin.users.identity')) ?></div>
+                                <div class="d-flex flex-wrap gap-1 align-items-end">
+                                    <div>
+                                        <label class="form-label mb-0" for="username-<?= $id ?>"><?= View::e($view->t('admin.users.username')) ?></label>
+                                        <input class="form-control form-control-sm" type="text" id="username-<?= $id ?>" name="username" required
+                                               maxlength="64" pattern="[^@\s]+" autocapitalize="none" spellcheck="false" value="<?= View::e($username) ?>">
+                                    </div>
+                                    <div>
+                                        <label class="form-label mb-0" for="new-email-<?= $id ?>"><?= View::e($view->t('admin.users.email')) ?></label>
+                                        <input class="form-control form-control-sm" type="email" id="new-email-<?= $id ?>" name="new_email" value="<?= View::e($email) ?>">
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-secondary" type="submit"><?= View::e($view->t('admin.users.set_identity')) ?></button>
+                                </div>
+                                <div class="form-text"><?= View::e($view->t('admin.users.identity_help')) ?></div>
+                            </form>
+
                             <form method="post" action="/admin?section=users&amp;action=user_password" class="mb-2" autocomplete="off">
                                 <?= $view->csrfField() ?>
                                 <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                 <div class="d-flex gap-1 align-items-end">
                                     <div>
                                         <label class="form-label mb-0" for="pw-<?= $id ?>"><?= View::e($view->t('admin.users.password')) ?></label>
@@ -229,30 +266,30 @@ $statusClass = [
                             </form>
 
                             <div class="d-flex flex-wrap gap-1">
-                                <?php if ($local): ?>
+                                <?php if ($local && $email !== ''): // an invitation needs an address (REQ-AUTH-109) ?>
                                     <form method="post" action="/admin?section=users&amp;action=user_invite"
-                                          data-clara-confirm="<?= View::e($view->t('admin.users.confirm_invite', ['email' => $email])) ?>">
+                                          data-clara-confirm="<?= View::e($view->t('admin.users.confirm_invite', ['email' => $who])) ?>">
                                         <?= $view->csrfField() ?>
                                         <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                        <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                        <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                         <button class="btn btn-sm btn-outline-secondary" type="submit"><?= View::e($view->t('admin.users.invite')) ?></button>
                                     </form>
                                 <?php endif; ?>
                                 <?php if ($tfa !== 'off'): ?>
                                     <form method="post" action="/admin?section=users&amp;action=user_tfa_reset"
-                                          data-clara-confirm="<?= View::e($view->t('admin.users.confirm_tfa_reset', ['email' => $email])) ?>">
+                                          data-clara-confirm="<?= View::e($view->t('admin.users.confirm_tfa_reset', ['email' => $who])) ?>">
                                         <?= $view->csrfField() ?>
                                         <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                        <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                        <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                         <button class="btn btn-sm btn-outline-warning" type="submit"><?= View::e($view->t('admin.users.tfa_reset_action')) ?></button>
                                     </form>
                                 <?php endif; ?>
                                 <?php // The control stays on the last administrator too: the 409 then explains (REQ-AUTH-068). ?>
                                 <form method="post" action="/admin?section=users&amp;action=user_admin"
-                                      data-clara-confirm="<?= View::e($view->t($isAdmin ? 'admin.users.confirm_revoke_admin' : 'admin.users.confirm_grant_admin', ['email' => $email])) ?>">
+                                      data-clara-confirm="<?= View::e($view->t($isAdmin ? 'admin.users.confirm_revoke_admin' : 'admin.users.confirm_grant_admin', ['email' => $who])) ?>">
                                     <?= $view->csrfField() ?>
                                     <input type="hidden" name="id" value="<?= $id ?>"><?= $backField ?>
-                                    <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                                    <input type="hidden" name="email" value="<?= View::e($who) ?>">
                                     <input type="hidden" name="is_admin" value="<?= $isAdmin ? '0' : '1' ?>">
                                     <button class="btn btn-sm <?= $isAdmin ? 'btn-outline-danger' : 'btn-outline-primary' ?>" type="submit">
                                         <?= View::e($view->t($isAdmin ? 'admin.users.revoke_admin' : 'admin.users.grant_admin')) ?>

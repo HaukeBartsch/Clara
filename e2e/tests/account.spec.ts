@@ -76,7 +76,7 @@ test.describe("account page (REQ-UI-063)", () => {
     const tag = Date.now()
     const email = `account-${tag}@example.org`
     const password = `account-${tag}-pw`
-    const user = await admin(request, "POST", "/api/v1/users", { email, display_name: `Account ${tag}`, password })
+    const user = await admin(request, "POST", "/api/v1/users", { username: email.split("@")[0], email, display_name: `Account ${tag}`, password })
     const project = await admin(request, "POST", "/api/v1/projects",
       { project_name: `Account ${tag}`, organization: "Org", participant_names: "A[0-9][0-9][0-9]" })
     const { token } = await admin(request, "PUT", `/api/v1/projects/${project.id}/users/${user.id}`, { role: null })
@@ -112,7 +112,7 @@ test.describe("account page (REQ-UI-063)", () => {
     const tag = Date.now()
     const email = `qr-${tag}@example.org`
     const password = `qr-${tag}-password`
-    await admin(request, "POST", "/api/v1/users", { email, display_name: `QR ${tag}`, password })
+    await admin(request, "POST", "/api/v1/users", { username: email.split("@")[0], email, display_name: `QR ${tag}`, password })
 
     const member = await (await holdUntilReady(await browser.newContext())).newPage()
     const refused: string[] = []

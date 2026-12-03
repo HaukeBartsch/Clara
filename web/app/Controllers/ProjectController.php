@@ -386,11 +386,10 @@ final class ProjectController extends ProjectPageController
             return Response::json([]);
         }
 
-        return Response::json(array_map(static fn (array $account): array => [
-            'id' => (int) ($account['id'] ?? 0),
-            'email' => (string) ($account['email'] ?? ''),
-            'display_name' => (string) ($account['display_name'] ?? ''),
-        ], $this->candidates($this->projectIdFromPath(), $q, 20)));
+        return Response::json(array_map(
+            [\Clara\Accounts::class, 'suggestion'],
+            $this->candidates($this->projectIdFromPath(), $q, 20)
+        ));
     }
 
     /**
@@ -412,23 +411,17 @@ final class ProjectController extends ProjectPageController
     }
 
     /**
-     * The account a typed address names (§5.3): the one enabled non-member whose address is
-     * exactly it, ignoring case — the search matches parts of addresses, so a near match is
-     * never taken for it. 0 when there is none.
+     * The account a typed username or address names (§5.3): the one enabled non-member whose
+     * username or address is exactly it, ignoring case — the search matches parts, so a near
+     * match is never taken for it. 0 when there is none.
      */
-    private function candidateByAddress(int $projectId, string $address): int
+    private function candidateByAddress(int $projectId, string $identifier): int
     {
-        if ($address === '' || strlen($address) > 200) {
+        if ($identifier === '' || strlen($identifier) > 200) {
             return 0;
         }
-        $wanted = mb_strtolower($address, 'UTF-8');
-        foreach ($this->candidates($projectId, $address, 200) as $account) {
-            if (is_string($account['email'] ?? null) && mb_strtolower($account['email'], 'UTF-8') === $wanted) {
-                return (int) ($account['id'] ?? 0);
-            }
-        }
 
-        return 0;
+        return \Clara\Accounts::idNamedBy($this->candidates($projectId, $identifier, 200), $identifier);
     }
 
     /**
@@ -566,8 +559,13 @@ final class ProjectController extends ProjectPageController
         }
 
         // The add form names the account only by id; the member object the API returns
-        // carries the address the confirmation line names (§3.4).
-        $email = is_array($answer) && is_string($answer['email'] ?? null) ? $answer['email'] : trim($this->request->field('email'));
+        // carries the username the confirmation line names (§3.4, §2.15), else its address,
+        // else what was typed.
+        $email = match (true) {
+            is_array($answer) && is_string($answer['username'] ?? null) && $answer['username'] !== '' => $answer['username'],
+            is_array($answer) && is_string($answer['email'] ?? null) && $answer['email'] !== '' => $answer['email'],
+            default => trim($this->request->field('account')),
+        };
         $token = is_array($answer) && is_string($answer['token'] ?? null) ? $answer['token'] : '';
         if ($token !== '') {
             $memberId = is_array($answer) && is_int($answer['user_id'] ?? null) ? $answer['user_id'] : $uid;

@@ -88,7 +88,7 @@ func (h *Handler) enrollTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
-		"otpauth_uri": totp.OTPAuthURL(h.Cfg.TotpIssuer, u.Email, secret),
+		"otpauth_uri": totp.OTPAuthURL(h.Cfg.TotpIssuer, u.Username, secret),
 	})
 }
 
@@ -151,6 +151,10 @@ func (h *Handler) startEmailFactor(w http.ResponseWriter, r *http.Request) {
 	if !h.mailConfigured() {
 		APIError(w, http.StatusConflict, "smtp_not_configured",
 			"email delivery is not configured on this installation")
+		return
+	}
+	if u.Email == "" {
+		errNoAddress(w) // REQ-AUTH-109
 		return
 	}
 	ctx := r.Context()
@@ -302,7 +306,8 @@ func (h *Handler) resetUserTFA(w http.ResponseWriter, r *http.Request) {
 		errInternal(w)
 		return
 	}
-	h.auditTFA(ctx, audit.TFAReset, adminUser, map[string]any{"target_email": target.Email})
+	h.auditTFA(ctx, audit.TFAReset, adminUser, map[string]any{
+		"target_username": target.Username, "target_email": nullableEmail(target.Email)})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "session_epoch": epoch})
 }
 

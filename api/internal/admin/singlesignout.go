@@ -365,7 +365,7 @@ func (h *Handler) applyProviderLogout(ctx context.Context, provider config.OAuth
 		if clients, err = db.EndSSOGrantsForUserTx(ctx, tx, userID, now); err != nil {
 			return nil, false, err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = ?`, userID).Scan(&email); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(email, '') FROM users WHERE id = ?`, userID).Scan(&email); err != nil {
 			return nil, false, err
 		}
 	}

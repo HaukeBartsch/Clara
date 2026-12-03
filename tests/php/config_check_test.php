@@ -253,6 +253,21 @@ describe('ConfigCheck rating (INSTALL.md)', function (): void {
         assert_same('admin.check.web.oidc_email_verified.required', $check['messageKey']);
     });
 
+    it('reports OAuth2 username linking as hardening (REQ-CFG-044)', function (): void {
+        $base = [
+            'OAUTH2_1_ISSUER' => 'https://idp.example.org',
+            'OAUTH2_1_CLIENT_ID' => 'clara',
+            'OAUTH2_1_CLIENT_SECRET' => 'secret',
+            'OAUTH2_1_USERNAME_ATTR' => 'sub',
+        ];
+        $off = check_find(check_evaluate(check_production_config($base)), 'web.oidc_username_link');
+        assert_same(ConfigCheck::OK, $off['status']);
+
+        $on = check_find(check_evaluate(check_production_config($base + ['OAUTH2_1_LINK_BY_USERNAME' => '1'])), 'web.oidc_username_link');
+        assert_same(ConfigCheck::WARN, $on['status'], 'a production finding');
+        assert_same('OAUTH2_1_LINK_BY_USERNAME=1', $on['params']['list']);
+    });
+
     it('rates the web files: .env mode and placeholders, session directory, writable code', function (): void {
         $statuses = check_statuses(check_evaluate(null, [
             'https' => false,

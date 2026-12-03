@@ -288,7 +288,7 @@ func (h *Handler) putMemberDAGs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	details := map[string]any{
-		"member_email": target.Email, "groups": body.Groups,
+		"member_username": target.Username, "member_email": nullableEmail(target.Email), "groups": body.Groups,
 	}
 	if active > 0 {
 		details["active_group_id"] = active
@@ -393,7 +393,7 @@ func (h *Handler) putActiveDAG(w http.ResponseWriter, r *http.Request) {
 	if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
 		EventType: audit.DagActiveSwitched, Source: audit.SourceUI,
 		UserID: u.ID, Email: u.Email, ProjectID: projectID,
-		Details: map[string]any{"member_email": u.Email, "group_id": groupID},
+		Details: map[string]any{"member_username": u.Username, "member_email": nullableEmail(u.Email), "group_id": groupID},
 	}); err != nil {
 		errInternal(w)
 		return

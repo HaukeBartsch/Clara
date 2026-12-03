@@ -385,7 +385,7 @@ final class Session
      * The pending first-factor state, or [] when none stands or its five minutes
      * have passed (an expired one is dropped rather than honoured, §2.7).
      *
-     * @return array{email: string, source: string, provider: string, source_name: string,
+     * @return array{email: string, username: string, source: string, provider: string, source_name: string,
      *               first_factor: string, user_id: int, method: string, verified_at: int}
      */
     public static function pendingSecondFactor(): array
@@ -403,7 +403,10 @@ final class Session
         }
 
         return [
+            // `email` is what the credential form was given (local) or the directory's
+            // address (ldap); `username` the directory's username (§2.15).
             'email' => (string) ($pending['email'] ?? ''),
+            'username' => (string) ($pending['username'] ?? ''),
             'source' => (string) ($pending['source'] ?? ''),
             'provider' => (string) ($pending['provider'] ?? ''),
             'source_name' => (string) ($pending['source_name'] ?? ''),
@@ -424,7 +427,7 @@ final class Session
      * re-asking, and its original `verified_at` is passed through so the five
      * minutes count from the first factor rather than from the last wrong code.
      *
-     * @param array{email?: string, source?: string, provider?: string,
+     * @param array{email?: string, username?: string, source?: string, provider?: string,
      *              source_name?: string, first_factor?: string, user_id?: int,
      *              method?: string, verified_at?: int} $pending
      */
@@ -438,6 +441,7 @@ final class Session
 
         $_SESSION['tfa_pending'] = array_merge([
             'email' => '',
+            'username' => '',
             'source' => '',
             'provider' => '',
             'source_name' => '',
@@ -674,6 +678,8 @@ final class Session
         }
 
         $_SESSION['user_id'] = (int) ($user['id'] ?? 0);
+        // The username names the account; the address is empty without one (§2.15).
+        $_SESSION['username'] = (string) ($user['username'] ?? '');
         $_SESSION['email'] = (string) ($user['email'] ?? '');
         $_SESSION['display_name'] = (string) ($user['display_name'] ?? '');
         $_SESSION['is_admin'] = !empty($user['is_admin']) ? 1 : 0;
@@ -812,16 +818,25 @@ final class Session
         return (int) ($_SESSION['user_id'] ?? 0);
     }
 
+    /** The account's address; empty when it has none (REQ-DB-058). */
     public static function email(): string
     {
         return (string) ($_SESSION['email'] ?? '');
+    }
+
+    /** The account's username (REQ-AUTH-106); a pre-0026 session falls back to its address. */
+    public static function username(): string
+    {
+        $username = (string) ($_SESSION['username'] ?? '');
+
+        return $username !== '' ? $username : self::email();
     }
 
     public static function displayName(): string
     {
         $name = (string) ($_SESSION['display_name'] ?? '');
 
-        return $name !== '' ? $name : self::email();
+        return $name !== '' ? $name : self::username();
     }
 
     public static function isAdmin(): bool

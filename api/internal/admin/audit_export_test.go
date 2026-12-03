@@ -167,7 +167,7 @@ func TestAuditExportCSV(t *testing.T) {
 	}
 
 	header, data := exportCSV(t, rec.Body.Bytes(), "audit_events.csv")
-	want := []string{"id", "created_at", "source", "user_id", "email", "token",
+	want := []string{"id", "created_at", "source", "user_id", "username", "email", "token",
 		"project_id", "arm_num", "role", "target_record", "event_type", "details"}
 	if strings.Join(header, ",") != strings.Join(want, ",") {
 		t.Errorf("header: %v", header)
@@ -182,11 +182,11 @@ func TestAuditExportCSV(t *testing.T) {
 		t.Errorf("row order: %v, want chronological %v", got, wantOrder)
 	}
 	for _, row := range data {
-		if row[10] != probeType {
-			t.Errorf("event_type cell: %q", row[10])
+		if row[11] != probeType {
+			t.Errorf("event_type cell: %q", row[11])
 		}
-		if !strings.HasPrefix(row[11], "{") {
-			t.Errorf("details cell: %q", row[11])
+		if !strings.HasPrefix(row[12], "{") {
+			t.Errorf("details cell: %q", row[12])
 		}
 	}
 
@@ -228,7 +228,7 @@ func TestAuditExportNeutralizesFormulas(t *testing.T) {
 	if len(data) != 1 {
 		t.Fatalf("rows: %d", len(data))
 	}
-	if cell := data[0][9]; cell != "'=SUM(A1)" { // REQ-VAL-032
+	if cell := data[0][10]; cell != "'=SUM(A1)" { // REQ-VAL-032
 		t.Errorf("target_record cell: %q, want formula-neutralized", cell)
 	}
 }
@@ -335,11 +335,11 @@ func TestAuditExportViews(t *testing.T) {
 		t.Errorf("Content-Disposition: %q", cd)
 	}
 	header, data := exportCSV(t, rec.Body.Bytes(), "audit_record_views.csv")
-	want := []string{"id", "created_at", "user_id", "email", "token", "project_id", "record_ids", "instruments"}
+	want := []string{"id", "created_at", "user_id", "username", "email", "token", "project_id", "record_ids", "instruments"}
 	if strings.Join(header, ",") != strings.Join(want, ",") {
 		t.Errorf("views header: %v", header)
 	}
-	if len(data) != 2 || data[0][6] != `["R1","R2"]` || data[1][6] != `["R3"]` {
+	if len(data) != 2 || data[0][7] != `["R1","R2"]` || data[1][7] != `["R3"]` {
 		t.Fatalf("views rows: %v", data)
 	}
 

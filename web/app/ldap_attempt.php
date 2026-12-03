@@ -96,10 +96,10 @@ $result = @ldap_search(
     (string) $job['search_base'],
     LdapAttempt::filter((string) $job['uid_attr'], (string) $job['login']),
     array_values(array_unique([
+        (string) $job['uid_attr'],
         (string) $job['email_attr'],
         (string) $job['name_attr'],
         ...(!empty($job['diagnostic']) ? [
-            (string) $job['uid_attr'],
             'memberOf',
             'groups',
             'roles',
@@ -135,7 +135,7 @@ foreach ((array) $entries[0] as $key => $value) {
 
 // The address is read from the entry we found, not from what the user typed: that is
 // what makes the directory the authority on identity (§2.2 step 3, REQ-AUTH-004).
-$identity = LdapAttempt::identity($attributes, (string) $job['email_attr'], (string) $job['name_attr']);
+$identity = LdapAttempt::identity($attributes, (string) $job['email_attr'], (string) $job['name_attr'], (string) $job['uid_attr']);
 $diagnostic = [];
 if (!empty($job['diagnostic'])) {
     $safeAttributes = [];
@@ -160,6 +160,7 @@ if (!empty($job['diagnostic'])) {
         'search' => 'ok',
         'user_bind' => 'pending',
         'identity' => [
+            'username' => substr($identity['username'], 0, 500),
             'email' => substr($identity['email'], 0, 500),
             'display_name' => substr($identity['display_name'], 0, 500),
         ],
@@ -189,11 +190,11 @@ if (!@ldap_bind($userLink, $entryDn, (string) $job['password'])) {
 @ldap_unbind($userLink);
 @ldap_unbind($searchLink);
 
-if ($identity['email'] === '') {
-    // The password matched but the entry names no address under the configured
-    // claim: there is no account to log in as, and inventing one from the submitted
-    // login would be PHP deciding identity rather than the directory.
-    $result = ['outcome' => 'unreachable', 'reason' => 'no_email_attribute'];
+if ($identity['email'] === '' && $identity['username'] === '') {
+    // The password matched but the entry names neither a username nor an address:
+    // there is no account to log in as, and inventing one from the submitted login
+    // would be PHP deciding identity rather than the directory (§2.15).
+    $result = ['outcome' => 'unreachable', 'reason' => 'no_identity_attribute'];
     if ($diagnostic !== []) {
         $diagnostic['user_bind'] = 'ok';
         $result['diagnostic'] = $diagnostic;

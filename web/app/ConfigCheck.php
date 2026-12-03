@@ -313,6 +313,17 @@ final class ConfigCheck
             $checks[] = $roles === []
                 ? self::result('web.oidc_roles', self::INFO, 'unset', [], '§14')
                 : self::result('web.oidc_roles', self::INFO, 'set', ['list' => implode(', ', $roles)], '§14');
+            // Linking by username (REQ-CFG-044, REQ-AUTH-108): it trusts the provider's username
+            // claim to name the same person as an existing account of any source — hardening.
+            $linking = [];
+            foreach ($config->oauthProviders as $provider) {
+                if (!empty($provider['link_by_username'])) {
+                    $linking[] = 'OAUTH2_' . $provider['index'] . '_LINK_BY_USERNAME=1';
+                }
+            }
+            $checks[] = $linking === []
+                ? self::result('web.oidc_username_link', self::OK, 'off', [], '§14')
+                : self::result('web.oidc_username_link', $harden, 'on', ['list' => implode(', ', $linking)], '§14');
             // Single sign-out (REQ-CFG-036, REQ-AUTH-083): off, the check says plainly what that
             // leaves alive; on, it names the back-channel addresses the proxy must open to the
             // providers only (INSTALL.md §11). Startup already refused a half-configured switch.

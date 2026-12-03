@@ -149,7 +149,7 @@ final class Auth
                 // credential-shaped value PHP may hold for five minutes, precisely because
                 // it is not one.
                 'first_factor' => $firstFactor,
-            ], $this->loginBody($email, 'local', $sourceName, [
+            ], $this->loginBody(['identifier' => $email], 'local', $sourceName, [
                 'password' => $password,
                 'first_factor' => $firstFactor,
             ]));
@@ -168,11 +168,18 @@ final class Auth
 
             return $this->finalize([
                 'email' => $winner['email'],
+                'username' => $winner['username'],
                 'source' => 'ldap',
                 'provider' => $winner['provider'],
                 'source_name' => $sourceName,
                 'first_factor' => '',
-            ], $this->loginBody($winner['email'], 'ldap', $sourceName, [
+            ], $this->loginBody([
+                // The directory's username (UID_ATTR) and address; the API derives the
+                // username from the address when the first is not a valid one (§2.15,
+                // REQ-AUTH-107).
+                'username' => $winner['username'],
+                'email' => $winner['email'],
+            ], 'ldap', $sourceName, [
                 'provider' => $winner['provider'],
                 // The name a first sign-in gives the account it creates (REQ-AUTH-091).
                 'display_name' => $winner['display_name'] ?? '',
@@ -193,7 +200,7 @@ final class Auth
     {
         try {
             $verify = $this->api->post('/api/v1/auth/verify-password', [
-                'email' => $email,
+                'identifier' => $email,
                 'password' => $password,
             ]);
         } catch (ApiException $e) {
@@ -227,12 +234,21 @@ final class Auth
      * that are empty — the same discipline every other write keeps, since the API answers
      * 400 on attributes outside its whitelist.
      *
+     * @param array<string, string> $identity
      * @param array<string, string> $extra
      * @return array<string, scalar>
      */
-    private function loginBody(string $email, string $source, string $sourceName, array $extra): array
+    private function loginBody(array $identity, string $source, string $sourceName, array $extra): array
     {
-        $body = ['email' => $email, 'source' => $source];
+        // $identity is what names the person (§2.15): the credential form's
+        // `identifier` — a username, or an address with "@" — or, on the ldap leg, the
+        // directory's `username` and `email`. Empty values are left out.
+        $body = ['source' => $source];
+        foreach ($identity as $key => $value) {
+            if ($value !== '') {
+                $body[$key] = $value;
+            }
+        }
 
         if ($sourceName !== '') {
             // Recorded in the login audit details; never affects authorization or
@@ -261,7 +277,7 @@ final class Auth
      */
     private function reportFailedRace(string $email, string $sourceName, array $sources, array $attempts): ApiException
     {
-        $body = $this->loginBody($email, $sources['local'] ? 'local' : 'ldap', $sourceName, []);
+        $body = $this->loginBody(['identifier' => $email], $sources['local'] ? 'local' : 'ldap', $sourceName, []);
         if (!$sources['local'] && $sources['ldap'] !== []) {
             $body['provider'] = 'ldap-' . $sources['ldap'][0]['index'];
         }
@@ -403,7 +419,10 @@ final class Auth
      */
     private function challengeBody(array $pending, string $code): array
     {
-        $body = ['email' => $pending['email'], 'source' => $pending['source']];
+        $body = $pending['source'] === 'ldap'
+            ? ['source' => 'ldap', 'username' => $pending['username'], 'email' => $pending['email']]
+            : ['identifier' => $pending['email'], 'source' => $pending['source']];
+        $body = array_filter($body, static fn ($v) => $v !== '');
         foreach (['provider' => $pending['provider'], 'source_name' => $pending['source_name'],
                   'first_factor' => $pending['first_factor'], 'mfa_code' => $code] as $key => $value) {
             if ($value !== '') {

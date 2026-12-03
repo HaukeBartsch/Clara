@@ -68,6 +68,8 @@ Per provider `N` (1…3):
 | `OAUTH2_N_CLIENT_SECRET` | api | string (secret) | — | if provider N used | used only for the server-side code exchange; never held in PHP's configuration object (REQ-CFG-011, REQ-AUTH-086) |
 | `OAUTH2_N_REDIRECT_URI` | api (web: display only) | absolute URL | `WEB_PUBLIC_URL + /auth/callback` | — | must match the provider's registration character for character (REQ-CFG-011) |
 | `OAUTH2_N_EMAIL_ATTR` | api (web: display only) | string | `email` | — | claim mapped to the system user, read from the verified ID token, else from userinfo (REQ-CFG-011, REQ-AUTH-004, REQ-AUTH-078) |
+| `OAUTH2_N_USERNAME_ATTR` | api (web: display only) | claim name | empty | — | the claim carrying the account's username, read from the verified ID token, else from userinfo; empty = the username is derived from the address and the address stays required; set = an absent or unverified address no longer refuses the sign-in (REQ-CFG-044, REQ-AUTH-107, `Authentication_Authorization_Design.md` §2.15) |
+| `OAUTH2_N_LINK_BY_USERNAME` | both (web: configuration check) | `0`\|`1` | `0` | — | `1` lets a first sign-in whose subject and address name no account take the existing account with the same username; requires `OAUTH2_N_USERNAME_ATTR`; reported as hardening by the configuration check (REQ-CFG-044, REQ-AUTH-108) |
 | `OAUTH2_N_SUBJECT_ATTR` | api | string | `sub` | — | claim carrying the stable provider subject stored in `provider_subject_links`; empty is a startup error (REQ-CFG-035, REQ-AUTH-080) |
 | `OAUTH2_N_REQUIRE_EMAIL_VERIFIED` | api | `0`\|`1` | `1` | — | `1` refuses an address whose `email_verified` is not the JSON boolean `true` (REQ-CFG-035, REQ-AUTH-078) |
 | `OAUTH2_N_MIN_ACR` | api | comma-separated values | empty | — | assurance gate: `acr` must be one of these or `amr` must contain one; empty = no gate (REQ-CFG-035, REQ-AUTH-081) |
@@ -95,8 +97,8 @@ Per server `N` (1…3):
 | `LDAP_SERVER_N_BIND_DN` | web | string | `""` (anonymous search) | — | directory-read bind DN (REQ-CFG-012, ASM-AUTH-2) |
 | `LDAP_SERVER_N_BIND_PASSWORD` | web | string (secret) | `""` | — | (REQ-CFG-012) |
 | `LDAP_SERVER_N_SEARCH_BASE` | web | DN | — | if server N used | (REQ-CFG-012) |
-| `LDAP_SERVER_N_UID_ATTR` | web | attribute | `uid` | — | (REQ-CFG-012) |
-| `LDAP_SERVER_N_EMAIL_ATTR` | web | attribute | `mail` | — | identity mapping (REQ-AUTH-004) |
+| `LDAP_SERVER_N_UID_ATTR` | web | attribute | `uid` | — | the login-name search attribute; its value is also the account's username when it is a valid one (REQ-CFG-012, REQ-AUTH-107) |
+| `LDAP_SERVER_N_EMAIL_ATTR` | web | attribute | `mail` | — | the account's optional address; required only when the `UID_ATTR` value is not a valid username (REQ-AUTH-004/107) |
 | `LDAP_SERVER_N_NAME_ATTR` | web | attribute | `cn` | — | display name (REQ-CFG-012) |
 | `LDAP_SERVER_N_NAMES` | web | comma-separated display names | unset → implicit default set | — | names this server is selected by on the login page (REQ-CFG-032, REQ-AUTH-063/064); all LDAP servers under the selected name are tried in parallel (`Authentication_Authorization_Design.md` §2.9) |
 
@@ -208,6 +210,7 @@ Per client `N` (1…3); a client exists when its `ID` is set.
 | `UI_THEME` ∈ {`bootstrap`, `darkly`, `yeti`} (default `bootstrap`) | required | required (GD-26, REQ-CFG-031) |
 | `MONITORING_PERIOD_MINUTES` is an integer ≥ 1 and ≤ 1440 (default `10`) | required | required (REQ-CFG-034) |
 | `OAUTH2_N_ROLES_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-037) |
+| **api**: every `OAUTH2_N_USERNAME_ATTR`, when set, is one claim name — no whitespace, no comma; `OAUTH2_N_LINK_BY_USERNAME` ∈ {`0`,`1`} (default `0`), and `1` only with `OAUTH2_N_USERNAME_ATTR` set | required | required (REQ-CFG-044) |
 | `OIDC_SINGLE_SIGN_OUT` ∈ {`0`,`1`} (default `0`), checked by both components | required | required (REQ-CFG-036) |
 | every `OAUTH2_N_RESPONSE_MODE` ∈ {`query`,`form_post`} (default `query`), checked by both components | required | required (REQ-CFG-041) |
 | **api**: every `OAUTH2_N_SCOPES`, when set, contains `openid` and only RFC 6749 scope tokens | required | required (REQ-CFG-039) |
@@ -267,6 +270,10 @@ OAUTH2_1_EMAIL_ATTR=email
 OAUTH2_1_NAMES=Hospital 1
 # OpenID Connect assertion checks (REQ-CFG-035) — defaults shown
 #OAUTH2_1_SUBJECT_ATTR=sub
+# username claim (REQ-CFG-044) — empty = derived from the address, which then stays required
+#OAUTH2_1_USERNAME_ATTR=
+# 1 = a first sign-in may take an existing account with the same username (hardening finding)
+#OAUTH2_1_LINK_BY_USERNAME=0
 #OAUTH2_1_REQUIRE_EMAIL_VERIFIED=1
 #OAUTH2_1_MIN_ACR=
 #OAUTH2_1_NONCE_REQUIRED=0

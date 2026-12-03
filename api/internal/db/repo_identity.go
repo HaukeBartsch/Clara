@@ -10,24 +10,26 @@ import (
 
 // --- users (REQ-DB-008) ---
 
-const userColumns = `id, email, display_name, enabled, auth_source, password_hash,
+const userColumns = `id, username, email, display_name, enabled, auth_source, password_hash,
 	valid_until, last_login_at, is_admin, ui_language, ui_theme, session_epoch,
 	preferred_region, automatic_region, automatic_region_source, created_at`
 
 func scanUser(row interface{ Scan(dest ...any) error }) (User, error) {
 	var (
 		u          User
+		email      sql.NullString
 		enabled    int
 		isAdmin    int
 		validUntil any
 		lastLogin  any
 	)
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &enabled, &u.AuthSource,
+	err := row.Scan(&u.ID, &u.Username, &email, &u.DisplayName, &enabled, &u.AuthSource,
 		&u.PasswordHash, &validUntil, &lastLogin, &isAdmin, &u.UILanguage, &u.UITheme, &u.SessionEpoch,
 		&u.PreferredRegion, &u.AutomaticRegion, &u.AutomaticRegionSource, &u.CreatedAt)
 	if err != nil {
 		return u, err
 	}
+	u.Email = email.String
 	u.Enabled = enabled != 0
 	u.IsAdmin = isAdmin != 0
 	if v, ok := dateString(validUntil); ok {
@@ -48,11 +50,22 @@ func (s *Store) CreateUserTx(ctx context.Context, tx *sql.Tx, u *User) (int64, e
 	if u.UILanguage == "" {
 		u.UILanguage = "en"
 	}
+	// An account created without a username takes the one derived from its address
+	// (Authentication_Authorization_Design.md §2.15): the bootstrap administrator and
+	// any caller that names only an address.
+	if strings.TrimSpace(u.Username) == "" {
+		if strings.TrimSpace(u.Email) == "" {
+			return 0, fmt.Errorf("create user: neither username nor address")
+		}
+		return s.CreateUserDerivedTx(ctx, tx, u, strings.ToLower(LocalPart(strings.TrimSpace(u.Email))))
+	}
+	u.Username = strings.TrimSpace(u.Username)
+	email, emailKey := nullEmail(u.Email)
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO users (email, display_name, enabled, auth_source, password_hash,
+		`INSERT INTO users (username, username_key, email, email_key, display_name, enabled, auth_source, password_hash,
 			valid_until, last_login_at, is_admin, ui_language, ui_theme, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.Email, u.DisplayName, boolToInt(u.Enabled), u.AuthSource, nullStr(u.PasswordHash),
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.Username, UsernameKey(u.Username), email, emailKey, u.DisplayName, boolToInt(u.Enabled), u.AuthSource, nullStr(u.PasswordHash),
 		nullStr(u.ValidUntil), nullStr(u.LastLoginAt), boolToInt(u.IsAdmin), u.UILanguage,
 		nullStr(u.UITheme), nowUTC())
 	if err != nil {
@@ -81,11 +94,7 @@ func (s *Store) CreateUser(ctx context.Context, u *User) (int64, error) {
 // UpsertBootstrap ensures the bootstrap admin row exists, is enabled, and is
 // an administrator (REQ-AUTH-007, GD-4). Idempotent; returns the user.
 func (s *Store) UpsertBootstrap(ctx context.Context, email, displayName, passwordHash string) (*User, error) {
-	var u User
-	err := s.DB.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, email).
-		Scan(&u.ID, &u.Email, &u.DisplayName, new(int), &u.AuthSource, &u.PasswordHash,
-			new(any), new(any), new(int), &u.UILanguage, &u.UITheme, &u.SessionEpoch,
-			&u.PreferredRegion, &u.AutomaticRegion, &u.AutomaticRegionSource, &u.CreatedAt)
+	u, err := scanUser(s.DB.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email_key = ?`, EmailKey(email)))
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
@@ -129,7 +138,7 @@ func (s *Store) CountEnabledAdmins(ctx context.Context) (int, error) {
 // UpsertBootstrap (the operator's setup action). Returns the current row.
 func (s *Store) EnsureBootstrapForLogin(ctx context.Context, email, displayName string, promoteAdmin bool) (*User, error) {
 	u, err := scanUser(s.DB.QueryRowContext(ctx,
-		`SELECT `+userColumns+` FROM users WHERE email = ?`, email))
+		`SELECT `+userColumns+` FROM users WHERE email_key = ?`, EmailKey(email)))
 	if err == sql.ErrNoRows {
 		nu := User{Email: email, DisplayName: displayName, Enabled: true, IsAdmin: true,
 			AuthSource: "local", UILanguage: "en"}
@@ -168,8 +177,13 @@ func (s *Store) GetUser(ctx context.Context, id int64) (*User, error) {
 	return &u, nil
 }
 
+// GetUserByEmail finds the account holding the address, compared by key (letter case
+// ignored, REQ-DB-058). An empty address names no account.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, email)
+	if EmailKey(email) == "" {
+		return nil, nil
+	}
+	row := s.DB.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email_key = ?`, EmailKey(email))
 	u, err := scanUser(row)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -189,64 +203,37 @@ func likeEscape(s string) string {
 	return strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(s)
 }
 
-// localPartOf returns the part of an address before its first "@".
-func localPartOf(email string) string {
-	if i := strings.IndexByte(email, '@'); i >= 0 {
-		return email[:i]
-	}
-	return email
-}
-
-// GetUserByLocalPart resolves the login-name shorthand the sign-in page accepts
-// alongside an address (REQ-AUTH-087): the part before "@", for someone who
-// knows their login name but not their domain.
-//
-// It returns nil both when no stored address has that local part and when more
-// than one does. An ambiguous shorthand is not a hint about which accounts
-// exist, so it resolves to nothing and the caller rejects it exactly as an
-// unknown account (§2.6 indistinguishability). Two people sharing a login name
-// across domains are then served by typing the whole address.
-//
-// The LIKE narrows on an index prefix; the comparison in Go is what actually
-// decides, so a wildcard that survived quoting or an unusual stored value can
-// only ever make this return nil, never the wrong account. LIKE and its match
-// are case-insensitive for ASCII in both dialects, so the comparison is too —
-// otherwise a mixed-case stored address would be found by the query and then
-// discarded by it.
-func (s *Store) GetUserByLocalPart(ctx context.Context, local string) (*User, error) {
-	if local == "" {
+// GetUserByUsername finds the account holding the username, compared by key
+// (REQ-AUTH-106). It replaces the retired local-part shorthand: migration 0026 made
+// every former local part a username (REQ-DB-058).
+func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, error) {
+	if UsernameKey(username) == "" {
 		return nil, nil
 	}
-	rows, err := s.DB.QueryContext(ctx,
-		`SELECT `+userColumns+` FROM users WHERE email LIKE ? ESCAPE '!' ORDER BY email LIMIT 2`,
-		likeEscape(local+"@")+"%")
+	u, err := scanUser(s.DB.QueryRowContext(ctx,
+		`SELECT `+userColumns+` FROM users WHERE username_key = ?`, UsernameKey(username)))
 	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
 		return nil, err
 	}
-	defer rows.Close()
+	return &u, nil
+}
 
-	var match *User
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.EqualFold(localPartOf(u.Email), local) {
-			continue
-		}
-		if match != nil {
-			return nil, nil // two addresses answer to this name: not resolvable
-		}
-		match = &u
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return match, nil
+// UpdateUserIdentityTx sets an account's username and address (REQ-API-191); an empty
+// email removes the address. Uniqueness is the caller's check and the keys' constraint.
+func (s *Store) UpdateUserIdentityTx(ctx context.Context, tx *sql.Tx, id int64, username, email string) error {
+	username = strings.TrimSpace(username)
+	e, ek := nullEmail(email)
+	_, err := tx.ExecContext(ctx,
+		`UPDATE users SET username = ?, username_key = ?, email = ?, email_key = ? WHERE id = ?`,
+		username, UsernameKey(username), e, ek, id)
+	return err
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY email`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY username_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -830,7 +817,7 @@ type UserFilter struct {
 	NoProjects   bool   // only accounts that belong to no project
 	NotInProject int64  // only accounts that are not members of this project
 	EnabledOnly  bool   // only enabled accounts
-	Newest       bool   // order by creation, newest first; otherwise by address
+	Sort         string // username (default) | email (accounts without an address last) | created (newest first)
 	Limit        int
 	Offset       int
 }
@@ -849,8 +836,8 @@ func (s *Store) SearchUsers(ctx context.Context, f UserFilter) ([]UserRow, int, 
 	var args []any
 	if q := strings.ToLower(strings.TrimSpace(f.Query)); q != "" {
 		pattern := "%" + likeEscape(q) + "%"
-		where = append(where, `(LOWER(email) LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!')`)
-		args = append(args, pattern, pattern)
+		where = append(where, `(username_key LIKE ? ESCAPE '!' OR email_key LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!')`)
+		args = append(args, pattern, pattern, pattern)
 	}
 	if f.Source != "" {
 		where = append(where, "auth_source = ?")
@@ -872,8 +859,11 @@ func (s *Store) SearchUsers(ctx context.Context, f UserFilter) ([]UserRow, int, 
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE `+cond, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	order := "email, id"
-	if f.Newest {
+	order := "username_key, id"
+	switch f.Sort {
+	case "email":
+		order = "CASE WHEN email_key IS NULL THEN 1 ELSE 0 END, email_key, id"
+	case "created":
 		order = "created_at DESC, id DESC"
 	}
 	rows, err := s.DB.QueryContext(ctx,

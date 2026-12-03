@@ -43,7 +43,7 @@ async function member(request: APIRequestContext, label: string): Promise<{ id: 
   const tag = `${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
   const email = `${tag}@example.org`
   const password = `${tag}-pw`
-  const user = await api(request, "POST", "/api/v1/users", { email, display_name: tag, password })
+  const user = await api(request, "POST", "/api/v1/users", { username: email.split("@")[0], email, display_name: tag, password })
   return { id: user.id, email, password }
 }
 

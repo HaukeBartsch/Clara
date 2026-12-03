@@ -49,7 +49,7 @@ func TestAuthLocalLoginSuccess(t *testing.T) {
 	}
 	var obj UserObject
 	e.decode(rec, &obj)
-	if obj.ID != u.ID || obj.Email != "user@example.org" || obj.Status != "active" {
+	if obj.ID != u.ID || strOf(obj.Email) != "user@example.org" || obj.Status != "active" {
 		t.Errorf("user object = %+v", obj)
 	}
 	if obj.AuthSource != "local" {
@@ -696,8 +696,8 @@ func TestAuthLoginNameSignIn(t *testing.T) {
 	}
 	var obj UserObject
 	e.decode(rec, &obj)
-	if obj.Email != "user@example.org" {
-		t.Errorf("email = %q, want the canonical address", obj.Email)
+	if strOf(obj.Email) != "user@example.org" {
+		t.Errorf("email = %q, want the canonical address", strOf(obj.Email))
 	}
 
 	// Mixed case is the same login name: addresses are stored lowercase and the
@@ -710,37 +710,42 @@ func TestAuthLoginNameSignIn(t *testing.T) {
 	}
 }
 
-// TestAuthLoginNameUnresolvable checks that the shorthand is only a convenience
-// and never an oracle (§2.6): a login name no address has, and one two
-// addresses share, both answer exactly as a wrong password does, and neither
-// stops the full address from working.
+// TestAuthLoginNameUnresolvable checks the username half of Sequence F (§2.15): of two
+// accounts that share a local part the older keeps the bare username and the later one
+// answers to the suffixed name; an unknown name answers exactly as an unknown account,
+// and the full addresses keep working.
 func TestAuthLoginNameUnresolvable(t *testing.T) {
 	e := newEnv(t)
 	mustLocalUser(t, e, "shared@a.example.org", "hunter2")
 	mustLocalUser(t, e, "shared@b.example.org", "hunter3")
 
-	// An unresolvable shorthand is refused exactly as an unknown address is: the
-	// same reason a login with a full, never-seen address draws.
-	for _, name := range []string{"shared", "nobody"} {
+	for _, c := range []struct {
+		identifier, password, want string
+	}{
+		{"shared", "hunter2", "shared@a.example.org"},
+		{"shared-2", "hunter3", "shared@b.example.org"},
+		{"shared@a.example.org", "hunter2", "shared@a.example.org"},
+		{"shared@b.example.org", "hunter3", "shared@b.example.org"},
+	} {
 		rec := e.do("POST", "/api/v1/auth/login", map[string]any{
-			"email": name, "source": "local", "password": "hunter2",
+			"identifier": c.identifier, "source": "local", "password": c.password,
 		}, nil)
-		if rec.Code != http.StatusUnauthorized || decodeError(t, rec) != "account_not_found" {
-			t.Errorf("login name %q = %d %s, want 401 account_not_found", name, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d %s, want 200", c.identifier, rec.Code, rec.Body.String())
+			continue
+		}
+		var obj UserObject
+		_ = json.Unmarshal(rec.Body.Bytes(), &obj)
+		if strOf(obj.Email) != c.want {
+			t.Errorf("%s signed in as %q, want %q", c.identifier, strOf(obj.Email), c.want)
 		}
 	}
 
-	for _, attempt := range []struct{ email, password string }{
-		{"shared@a.example.org", "hunter2"},
-		{"shared@b.example.org", "hunter3"},
-	} {
-		rec := e.do("POST", "/api/v1/auth/login", map[string]any{
-			"email": attempt.email, "source": "local", "password": attempt.password,
-		}, nil)
-		if rec.Code != http.StatusOK {
-			t.Errorf("%s = %d, want the full address to still work: %s",
-				attempt.email, rec.Code, rec.Body.String())
-		}
+	rec := e.do("POST", "/api/v1/auth/login", map[string]any{
+		"identifier": "nobody", "source": "local", "password": "hunter2",
+	}, nil)
+	if rec.Code != http.StatusUnauthorized || decodeError(t, rec) != "account_not_found" {
+		t.Errorf("unknown name = %d %s, want 401 account_not_found", rec.Code, rec.Body.String())
 	}
 }
 
@@ -770,9 +775,10 @@ func TestAuthLoginNameSharesTheLockoutWithItsAddress(t *testing.T) {
 	}
 }
 
-// TestGetUserByLocalPart pins the repository lookup behind the shorthand,
-// including that a login name holding LIKE punctuation is matched literally.
-func TestGetUserByLocalPart(t *testing.T) {
+// TestGetUserByUsername pins the repository lookup that replaced the local-part
+// shorthand (§2.15): accounts created by address take the derived username, a repeat
+// gets the next suffix, and lookups compare by key, so LIKE punctuation is literal.
+func TestGetUserByUsername(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	for _, email := range []string{
@@ -783,29 +789,30 @@ func TestGetUserByLocalPart(t *testing.T) {
 	}
 
 	cases := []struct {
-		local string
-		want  string // "" = resolves to nothing
+		username string
+		want     string // "" = resolves to nothing
 	}{
 		{"ada", "ada@example.org"},
-		{"bob", ""},                            // two addresses: ambiguous
-		{"nobody", ""},                         // no such account
+		{"bob", "bob@x.example.org"},   // the older account keeps the bare name
+		{"bob-2", "bob@y.example.org"}, // the later one takes the suffix
+		{"nobody", ""},
 		{"100%_done", "100%_done@example.org"}, // "%" and "_" are literal
 		{"a_b", "a_b@example.org"},
-		{"zoe", "Zoe@X.Example.ORG"}, // LIKE matches case-insensitively in both dialects
-		{"%", ""},                    // a wildcard is not a login name
+		{"ZOE", "Zoe@X.Example.ORG"}, // compared by key
+		{"%", ""},
 		{"", ""},
 	}
 	for _, c := range cases {
-		u, err := e.Store.GetUserByLocalPart(ctx, c.local)
+		u, err := e.Store.GetUserByUsername(ctx, c.username)
 		if err != nil {
-			t.Fatalf("GetUserByLocalPart(%q): %v", c.local, err)
+			t.Fatalf("GetUserByUsername(%q): %v", c.username, err)
 		}
 		got := ""
 		if u != nil {
 			got = u.Email
 		}
 		if got != c.want {
-			t.Errorf("GetUserByLocalPart(%q) = %q, want %q", c.local, got, c.want)
+			t.Errorf("GetUserByUsername(%q) = %q, want %q", c.username, got, c.want)
 		}
 	}
 }

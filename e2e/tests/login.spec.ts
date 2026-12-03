@@ -112,7 +112,7 @@ test.describe("login through a named source (§2.9)", () => {
     await chooseSource(page, "Local")
 
     await expect(page.locator("#login-email")).toHaveAttribute("type", "text")
-    await expect(page.locator('label[for="login-email"]')).toContainText("username")
+    await expect(page.locator('label[for="login-email"]')).toContainText(/username/i)
 
     // A fresh name per run: repeated failures lock an identifier out (REQ-AUTH-035).
     await page.fill("#login-email", `nobody-${Date.now()}`)
@@ -127,8 +127,8 @@ test.describe("login through a named source (§2.9)", () => {
 
   test("signs the bootstrap administrator in by username alone", async ({ page }) => {
     // The positive half of REQ-AUTH-087, against an account the dev stack always has: `admin`
-    // is short for admin@example.org, and the session that follows is that account's — the
-    // shorthand is a way in, not a second identity.
+    // is the username derived from admin@example.org (REQ-DB-058), and the session that follows
+    // is that account's — username and address name one identity.
     await page.goto("/login")
     await chooseSource(page, "Local")
 

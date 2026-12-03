@@ -74,8 +74,9 @@ func TestRevealOwnToken(t *testing.T) {
 		}
 	}
 	details := e.auditDetails("token_viewed", pid)
-	if len(details) != 2 || details[0]["member_email"] != "member@example.org" || len(details[0]) != 1 {
-		t.Errorf("token_viewed details = %v, want two {member_email: member@example.org}", details)
+	if len(details) != 2 || details[0]["member_email"] != "member@example.org" ||
+		details[0]["member_username"] != "member" || len(details[0]) != 2 {
+		t.Errorf("token_viewed details = %v, want two {member_username: member, member_email: member@example.org}", details)
 	}
 	assertNoTokenInAudit(t, e, added.Token)
 

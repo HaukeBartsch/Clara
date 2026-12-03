@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"csms/api/internal/testdb"
+	"csms/api/internal/db"
 )
 
 // REQ-AUTH-091 (DEV-AUTH-21): a directory that bound the user is the authority on
@@ -40,7 +40,7 @@ func TestLDAPFirstSignInCreatesTheAccount(t *testing.T) {
 	}
 	var obj UserObject
 	e.decode(rec, &obj)
-	if obj.Email != "new.person@hospital.example.org" || obj.DisplayName != "New Person" ||
+	if strOf(obj.Email) != "new.person@hospital.example.org" || obj.DisplayName != "New Person" ||
 		obj.IsAdmin || !obj.Enabled || obj.AuthSource != "ldap" || obj.LastLoginAt == nil {
 		t.Errorf("user object = %+v", obj)
 	}
@@ -137,25 +137,26 @@ func TestLDAPSignInMatchesAnAddressIgnoringCase(t *testing.T) {
 	}
 }
 
-// Two stored addresses differing only in case can only exist on SQLite: MariaDB's
-// default collation already makes users.email unique without regard to case.
-func TestLDAPSignInRefusesAmbiguousAddresses(t *testing.T) {
-	if testdb.Engine() == "mariadb" {
-		t.Skip("MariaDB's case-insensitive UNIQUE index cannot hold two such addresses")
-	}
+// Two stored addresses differing only in case can no longer exist (REQ-DB-058): the
+// address key is unique in both dialects, so a directory spelling the address with
+// other capitals finds the one account instead of an ambiguity.
+func TestLDAPSignInAddressKeyIsCaseFree(t *testing.T) {
 	e := newEnv(t)
-	e.mustUser("Twin@hospital.example.org")
-	e.mustUser("twin@Hospital.example.org")
+	first := e.mustUser("Twin@hospital.example.org")
+	if _, err := e.Store.CreateUser(context.Background(), &db.User{
+		Username: "twin-other", Email: "twin@Hospital.example.org", DisplayName: "x", Enabled: true, AuthSource: "local",
+	}); err == nil {
+		t.Fatal("a second account with the same address in other capitals was created")
+	}
 
 	rec := e.do("POST", "/api/v1/auth/login", ldapLogin(e, "TWIN@hospital.example.org", ""), nil)
-	if rec.Code != http.StatusUnauthorized || decodeError(t, rec) != "account_not_found" {
-		t.Errorf("ambiguous = %d %s, want 401 account_not_found", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d %s, want 200", rec.Code, rec.Body.String())
 	}
-	if got := lastAuditDetails(t, e, "login_failure")["reason"]; got != "account_ambiguous" {
-		t.Errorf("reason = %v, want account_ambiguous", got)
-	}
-	if countUsers(t, e) != 2 {
-		t.Errorf("accounts = %d, want the two that existed", countUsers(t, e))
+	var obj UserObject
+	e.decode(rec, &obj)
+	if obj.ID != first.ID || countUsers(t, e) != 1 {
+		t.Errorf("signed in as %d with %d accounts, want the existing account %d", obj.ID, countUsers(t, e), first.ID)
 	}
 }
 

@@ -53,16 +53,18 @@ var (
 	pkceVerifierPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 )
 
-// ssoUser is the identity a client receives: the address is the identity on every
-// path (REQ-AUTH-004), the id is stable, the name is for display.
+// ssoUser is the identity a client receives: the username names the account
+// (REQ-AUTH-106), the address is null for an account without one, the id is stable,
+// the name is for display.
 type ssoUser struct {
-	ID          int64  `json:"id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"display_name"`
+	ID          int64   `json:"id"`
+	Username    string  `json:"username"`
+	Email       *string `json:"email"`
+	DisplayName string  `json:"display_name"`
 }
 
 func ssoUserOf(u *db.User) ssoUser {
-	return ssoUser{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName}
+	return ssoUser{ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName}
 }
 
 func sha256Hex(value string) string {

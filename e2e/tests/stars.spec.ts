@@ -38,7 +38,7 @@ async function member(request: APIRequestContext, label: string, region: string)
   const tag = `${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
   const email = `${tag}@example.org`
   const password = `${tag}-pw`
-  const user = await api(request, "POST", "/api/v1/users", { email, display_name: tag, password })
+  const user = await api(request, "POST", "/api/v1/users", { username: email.split("@")[0], email, display_name: tag, password })
   await api(request, "PUT", "/api/v1/users/me/region", { region }, String(user.id))
   return { id: user.id, email, password }
 }
@@ -70,7 +70,7 @@ test.describe("overview search and starred projects (REQ-UI-086/087)", () => {
 
   test("the search filters every group by name and hides a group with nothing left", async ({ browser, request }) => {
     const user = await member(request, "search", "OUS")
-    const tag = Date.now()
+    const tag = `${Date.now()}${Math.floor(Math.random() * 1e6)}`
     await project(request, `Search Alpha ${tag}`, "OUS", [user.id])
     await project(request, `Search Beta ${tag}`, "OUS", [user.id])
     await project(request, `Search Alpha Ahus ${tag}`, "Ahus", [user.id])
@@ -113,7 +113,7 @@ test.describe("overview search and starred projects (REQ-UI-086/087)", () => {
 
   test("a star is stored, and Starred only shows the starred projects alone across reloads", async ({ browser, request }) => {
     const user = await member(request, "stars", "OUS")
-    const tag = Date.now()
+    const tag = `${Date.now()}${Math.floor(Math.random() * 1e6)}`
     await project(request, `Star One ${tag}`, "OUS", [user.id])
     const two = await project(request, `Star Two ${tag}`, "OUS", [user.id])
     await project(request, `Star Three ${tag}`, "Ahus", [user.id])

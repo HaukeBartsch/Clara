@@ -220,3 +220,4 @@ The terms and reference codes used across `Requirements/` and `Design/`. Each en
 | survey link | A stable, record-specific public URL (`/s/{link}`) with an opaque token. It lets a person without a login fill exactly one survey-marked instrument of one record. | GD-9, REQ-AUTH-038 |
 | transfer field | Field type `transfer`. Holds instructions (in its `choices` attribute) for copying values into another project; executed on request; stores no value of its own. | REQ-DB-050, REQ-API-165 |
 | two-factor authentication | A TOTP or emailed one-time code after a successful local or LDAP first factor. OAuth2 logins rely on the identity provider's own factor. | GD-21, BR-014 |
+| username | The identifier of an account: unique ignoring letter case, without `@`, typed at the credential form and used to name the account everywhere. An account's e-mail address is optional beside it. | REQ-AUTH-106, REQ-DB-058, DEV-AUTH-24 |

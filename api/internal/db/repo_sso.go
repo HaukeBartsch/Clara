@@ -182,7 +182,7 @@ func (s *Store) EndSSOGrantsForSession(ctx context.Context, userID int64, sidHas
 // neither picks one nor creates a third.
 func (s *Store) GetUserByEmailFold(ctx context.Context, email string) (*User, int, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT `+userColumns+` FROM users WHERE LOWER(email) = LOWER(?) ORDER BY id LIMIT 2`, email)
+		`SELECT `+userColumns+` FROM users WHERE email_key = ? ORDER BY id LIMIT 2`, EmailKey(email))
 	if err != nil {
 		return nil, 0, err
 	}

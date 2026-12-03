@@ -362,7 +362,8 @@ final class ControlPanelController extends Controller
             'q' => $q,
             'source' => in_array($text('source'), ['local', 'ldap', 'oauth2'], true) ? $text('source') : '',
             'projects' => $text('projects') === 'none' ? 'none' : '',
-            'sort' => $text('sort') === 'created' ? 'created' : '',
+            // '' is the API's default order, by username (REQ-API-186).
+            'sort' => in_array($text('sort'), ['email', 'created'], true) ? $text('sort') : '',
             'page' => $page === false ? 1 : $page,
         ];
     }
@@ -425,13 +426,14 @@ final class ControlPanelController extends Controller
     public function createUser(): Response
     {
         $form = [
+            'username' => trim($this->request->field('username')),
             'email' => trim($this->request->field('email')),
             'display_name' => trim($this->request->field('display_name')),
             'valid_days' => trim($this->request->field('valid_days', '0')),
         ];
         $password = $this->request->field('password');
 
-        if ($form['email'] === '' || $form['display_name'] === '') {
+        if ($form['username'] === '' || $form['display_name'] === '') {
             return $this->usersPage($this->i18n->t('admin.users.required'), $form);
         }
         if (preg_match('/^\d{1,5}$/', $form['valid_days']) !== 1) {
@@ -441,11 +443,15 @@ final class ControlPanelController extends Controller
             return $this->usersPage($this->i18n->t('account.password.failure.mismatch'), $form);
         }
 
+        // The username names the account; the address is optional (§2.15, REQ-API-047).
         $body = [
-            'email' => $form['email'],
+            'username' => $form['username'],
             'display_name' => $form['display_name'],
             'valid_days' => (int) $form['valid_days'],
         ];
+        if ($form['email'] !== '') {
+            $body['email'] = $form['email'];
+        }
         // No password = the account is created on the invite path (GD-22).
         if ($password !== '') {
             $body['password'] = $password;
@@ -461,7 +467,7 @@ final class ControlPanelController extends Controller
 
         $this->flashSuccess($this->i18n->t(
             $password === '' ? 'admin.users.created_invite' : 'admin.users.created',
-            ['email' => $form['email']]
+            ['email' => $form['username']]
         ));
 
         return $this->toSection('users');
@@ -561,6 +567,20 @@ final class ControlPanelController extends Controller
         $this->flashSuccess($this->i18n->t('admin.users.tfa_reset', ['email' => $this->targetEmail()]));
 
         return $this->toUsers();
+    }
+
+    /**
+     * Renames an account and sets or removes its address (REQ-API-191, REQ-UI-089): one
+     * `PUT /api/v1/users/{id}` with both values; an empty address is sent as null.
+     */
+    public function setUserIdentity(): Response
+    {
+        $email = trim($this->request->field('new_email'));
+
+        return $this->userUpdate([
+            'username' => trim($this->request->field('username')),
+            'email' => $email === '' ? null : $email,
+        ], 'admin.users.identity_updated');
     }
 
     /** One `PUT /api/v1/users/{id}` row action with exactly one attribute (§12 rule 1). */
@@ -1095,27 +1115,16 @@ final class ControlPanelController extends Controller
     }
 
     /**
-     * The account an address names, enabled or not — the trail keeps a disabled account's
-     * entries (REQ-API-186): the one whose address is exactly it, else the single one it
-     * names ignoring letter case. 0 when there is none, or when two differ only in case.
+     * The account a typed username or address names, enabled or not — the trail keeps a
+     * disabled account's entries (REQ-API-186). Both are unique ignoring letter case
+     * (REQ-DB-058), so at most one account matches. 0 when there is none.
      */
-    private function accountIdByAddress(string $address): int
+    private function accountIdByAddress(string $identifier): int
     {
-        $answer = $this->api->get('/api/v1/users/search', ['q' => $address, 'limit' => '200']);
+        $answer = $this->api->get('/api/v1/users/search', ['q' => $identifier, 'limit' => '200']);
         $users = is_array($answer) && is_array($answer['users'] ?? null) ? $answer['users'] : [];
-        $wanted = mb_strtolower($address, 'UTF-8');
-        $folded = [];
-        foreach ($users as $account) {
-            $email = is_array($account) && is_string($account['email'] ?? null) ? $account['email'] : '';
-            if ($email === $address) {
-                return (int) ($account['id'] ?? 0);
-            }
-            if ($email !== '' && mb_strtolower($email, 'UTF-8') === $wanted) {
-                $folded[] = (int) ($account['id'] ?? 0);
-            }
-        }
 
-        return count($folded) === 1 ? $folded[0] : 0;
+        return \Clara\Accounts::idNamedBy(array_values(array_filter($users, 'is_array')), $identifier);
     }
 
     /**
@@ -1138,11 +1147,10 @@ final class ControlPanelController extends Controller
         $answer = $this->api->get('/api/v1/users/search', ['q' => $q, 'limit' => '20']);
         $users = is_array($answer) && is_array($answer['users'] ?? null) ? $answer['users'] : [];
 
-        return Response::json(array_values(array_map(static fn (array $account): array => [
-            'id' => (int) ($account['id'] ?? 0),
-            'email' => (string) ($account['email'] ?? ''),
-            'display_name' => (string) ($account['display_name'] ?? ''),
-        ], array_filter($users, 'is_array'))));
+        return Response::json(array_values(array_map(
+            [\Clara\Accounts::class, 'suggestion'],
+            array_filter($users, 'is_array')
+        )));
     }
 
     /**

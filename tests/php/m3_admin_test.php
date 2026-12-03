@@ -15,7 +15,7 @@ const M3_CSRF = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 function m3_user(array $overrides = []): array
 {
     return array_merge([
-        'id' => 9, 'email' => 'ada@example.org', 'display_name' => 'Ada', 'enabled' => true, 'is_admin' => false,
+        'id' => 9, 'username' => 'ada', 'email' => 'ada@example.org', 'display_name' => 'Ada', 'enabled' => true, 'is_admin' => false,
         'auth_source' => 'local', 'last_login_at' => null, 'valid_until' => null, 'status' => 'active', 'tfa_method' => 'off',
     ], $overrides);
 }
@@ -165,12 +165,36 @@ describe('Control Panel — Users (§5.1, REQ-UI-011)', function (): void {
         queue_shell();
         api_route('/api/v1/users', m3_user(), 201);
 
-        $response = m3_post('/admin', ['email' => 'new@example.org', 'display_name' => 'New', 'valid_days' => '30',
+        $response = m3_post('/admin', ['username' => 'newbie', 'email' => 'new@example.org', 'display_name' => 'New', 'valid_days' => '30',
             'password' => '', 'repeat_password' => ''], 'create_user');
 
         assert_same(302, $response->status());
         assert_same('/admin?section=users', $response->headers()['Location']);
-        assert_same(['email' => 'new@example.org', 'display_name' => 'New', 'valid_days' => 30], api_request_body('/api/v1/users'));
+        assert_same(['username' => 'newbie', 'display_name' => 'New', 'valid_days' => 30, 'email' => 'new@example.org'],
+            api_request_body('/api/v1/users'));
+    });
+
+    it('creates an account without an address: the e-mail field is optional (§2.15)', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/users', m3_user(), 201);
+
+        $response = m3_post('/admin', ['username' => 'hbar', 'email' => '', 'display_name' => 'H', 'valid_days' => '0',
+            'password' => '', 'repeat_password' => ''], 'create_user');
+
+        assert_same(302, $response->status());
+        assert_same(['username' => 'hbar', 'display_name' => 'H', 'valid_days' => 0], api_request_body('/api/v1/users'));
+    });
+
+    it('renames an account and removes its address in one PUT (REQ-API-191)', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/users/9', m3_user());
+
+        $response = m3_post('/admin', ['id' => '9', 'email' => 'old', 'username' => 'renamed', 'new_email' => ''], 'user_identity');
+
+        assert_same(302, $response->status());
+        assert_same(['username' => 'renamed', 'email' => null], api_request_body('/api/v1/users/9'));
     });
 
     it('refuses mismatched passwords before any API call and keeps no password in the page', function (): void {
@@ -196,6 +220,18 @@ describe('Control Panel — Users (§5.1, REQ-UI-011)', function (): void {
         $response = m3_post('/admin', ['email' => 'ada@example.org', 'display_name' => 'Ada', 'valid_days' => '0'], 'create_user');
 
         assert_contains('an enabled account with this email already exists', $response->body());
+    });
+
+    it('lists the username, shows a missing address as a dash and offers no invitation without one (REQ-AUTH-109)', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_users_page([m3_user(['username' => 'hbuser1', 'email' => null])]);
+
+        $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'users']))->dispatch()->body();
+
+        assert_contains('<td>hbuser1', $body);
+        assert_contains('action=user_identity', $body, 'the row offers the username/address change (REQ-UI-089)');
+        assert_not_contains('action=user_invite', $body, 'no invitation for an account without an address');
     });
 
     it('sends one attribute per row action (§12 rule 1)', function (): void {
@@ -444,13 +480,12 @@ describe('Control Panel — Audits (§5.6, REQ-UI-016)', function (): void {
         assert_same(0, api_calls_to('/api/v1/users'), 'no account list, and no search without a user filter');
     });
 
-    it('sends the id of the account the address names, preferring the exact spelling', function (): void {
+    it('sends the id of the account the address names, never a near match', function (): void {
         sign_in(['is_admin' => 1]);
         queue_shell();
         api_users_page([
-            m3_user(['id' => 5, 'email' => 'Kari@example.org']),
-            m3_user(['id' => 6, 'email' => 'kari@example.org']),
-            m3_user(['id' => 7, 'email' => 'kari@example.org.uk']),
+            m3_user(['id' => 7, 'username' => 'kari-2', 'email' => 'kari@example.org.uk']),
+            m3_user(['id' => 6, 'username' => 'kari', 'email' => 'kari@example.org']),
         ]);
         api_route('/api/v1/audit', ['entries' => [], 'next_cursor' => 'abc123']);
         api_route('/api/v1/projects', []);
@@ -463,10 +498,11 @@ describe('Control Panel — Audits (§5.6, REQ-UI-016)', function (): void {
         assert_contains('user=kari%40example.org&amp;cursor=abc123', $body, 'Next keeps the user filter');
     });
 
-    it('takes the one account an address names ignoring case, and refuses two', function (): void {
+    it('takes the account an address or a username names, ignoring case (§2.15)', function (): void {
         sign_in(['is_admin' => 1]);
         queue_shell();
-        api_users_page([m3_user(['id' => 5, 'email' => 'kari@example.org']), m3_user(['id' => 9, 'email' => 'ola@example.org'])]);
+        api_users_page([m3_user(['id' => 5, 'username' => 'kari', 'email' => 'kari@example.org']),
+            m3_user(['id' => 9, 'username' => 'ola', 'email' => null])]);
         api_route('/api/v1/audit', ['entries' => [], 'next_cursor' => null]);
         api_route('/api/v1/projects', []);
 
@@ -475,11 +511,12 @@ describe('Control Panel — Audits (§5.6, REQ-UI-016)', function (): void {
 
         resetApi();
         queue_shell();
-        api_users_page([m3_user(['id' => 5, 'email' => 'Kari@example.org']), m3_user(['id' => 6, 'email' => 'kari@example.org'])]);
+        api_users_page([m3_user(['id' => 5, 'username' => 'kari', 'email' => 'kari@example.org']),
+            m3_user(['id' => 9, 'username' => 'ola', 'email' => null])]);
+        api_route('/api/v1/audit', ['entries' => [], 'next_cursor' => null]);
         api_route('/api/v1/projects', []);
-        $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'audits', 'user' => 'KARI@example.org']))->dispatch()->body();
-        assert_contains('No account has the address KARI@example.org.', $body);
-        assert_same(0, api_calls_to('/api/v1/audit'));
+        router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'audits', 'user' => 'OLA']))->dispatch();
+        assert_same('9', api_queries('/api/v1/audit')[0]['user'] ?? null, 'an account without an address is found by its username');
     });
 
     it('shows no trail, exports nothing and prices nothing for an address no account has', function (): void {
@@ -490,17 +527,17 @@ describe('Control Panel — Audits (§5.6, REQ-UI-016)', function (): void {
 
         $page = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'audits', 'user' => 'kari@example.org']))->dispatch();
         assert_same(200, $page->status());
-        assert_contains('No account has the address kari@example.org.', $page->body());
+        assert_contains('No account has the username or address kari@example.org.', $page->body());
 
         $download = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'audits', 'user' => 'kari@example.org', 'download' => '1']))->dispatch();
-        assert_contains('No account has the address kari@example.org.', $download->body(), 'the download shows the line instead');
+        assert_contains('No account has the username or address kari@example.org.', $download->body(), 'the download shows the line instead');
 
         $estimate = router_for(http_request('GET', '/admin', json_headers(), [], ['section' => 'audits', 'user' => 'kari@example.org', 'estimate' => '1']))->dispatch();
         assert_same(400, $estimate->status());
         assert_same(0, api_calls_to('/api/v1/audit'), 'neither the trail nor its export was asked for');
     });
 
-    it('suggests accounts from three characters, with id, address and name only (the audits region)', function (): void {
+    it('suggests accounts from three characters, with id, username, address and name only (the audits region)', function (): void {
         sign_in(['is_admin' => 1]);
         api_users_page([m3_user(['id' => 12, 'email' => 'kari@example.org', 'display_name' => 'Kari', 'enabled' => false,
             'is_admin' => true, 'tfa_method' => 'totp'])]);
@@ -508,7 +545,7 @@ describe('Control Panel — Audits (§5.6, REQ-UI-016)', function (): void {
         $response = router_for(http_request('GET', '/admin', json_headers(), [], ['section' => 'audits', 'q' => 'kar']))->dispatch();
 
         assert_same(200, $response->status());
-        assert_same([['id' => 12, 'email' => 'kari@example.org', 'display_name' => 'Kari']], json_decode($response->body(), true));
+        assert_same([['id' => 12, 'username' => 'ada', 'email' => 'kari@example.org', 'display_name' => 'Kari']], json_decode($response->body(), true));
         assert_same([['q' => 'kar', 'limit' => '20']], api_queries('/api/v1/users/search'), 'disabled accounts are suggested too');
 
         $short = router_for(http_request('GET', '/admin', json_headers(), [], ['section' => 'audits', 'q' => 'ka']))->dispatch();
@@ -740,14 +777,14 @@ describe('project page — Members (§5.3, REQ-UI-013)', function (): void {
         assert_same('/projects/3/members', $post->headers()['Location']);
         $flash = Session::takeFlash();
         assert_same('danger', $flash[0]['level'] ?? '');
-        assert_contains('No enabled account outside this project has that address', $flash[0]['text'] ?? '');
+        assert_contains('No enabled account outside this project has that username or address', $flash[0]['text'] ?? '');
 
         m3_post('/projects/3/members', ['account' => ''], 'add_member');
         assert_same(1, api_calls_to('/api/v1/users/search'), 'an empty field is not searched');
         assert_same([], array_values(array_filter($GLOBALS['api_calls'], static fn (array $c): bool => $c['method'] === 'PUT')));
     });
 
-    it('suggests enabled non-members with id, address and name only (the candidates region)', function (): void {
+    it('suggests enabled non-members with id, username, address and name only (the candidates region)', function (): void {
         sign_in(['is_admin' => 1]);
         api_users_page([m3_user(['id' => 12, 'email' => 'kari@example.org', 'display_name' => 'Kari', 'is_admin' => true,
             'tfa_method' => 'totp', 'project_count' => 4])]);
@@ -755,7 +792,7 @@ describe('project page — Members (§5.3, REQ-UI-013)', function (): void {
         $response = router_for(http_request('GET', '/projects/3/members', json_headers(), [], ['q' => 'ka']))->dispatch();
 
         assert_same(200, $response->status());
-        assert_same([['id' => 12, 'email' => 'kari@example.org', 'display_name' => 'Kari']], json_decode($response->body(), true));
+        assert_same([['id' => 12, 'username' => 'ada', 'email' => 'kari@example.org', 'display_name' => 'Kari']], json_decode($response->body(), true));
         assert_same([['q' => 'ka', 'enabled' => '1', 'not_in_project' => '3', 'limit' => '20']], api_queries('/api/v1/users/search'));
 
         $short = router_for(http_request('GET', '/projects/3/members', json_headers(), [], ['q' => 'k']))->dispatch();

@@ -230,7 +230,7 @@ func TestOAuthLoginExchangesCodeWithPKCEAndVerifiesIDToken(t *testing.T) {
 	}
 	var got UserObject
 	e.decode(rec, &got)
-	if got.ID != user.ID || got.Email != user.Email {
+	if got.ID != user.ID || strOf(got.Email) != user.Email {
 		t.Errorf("user = %+v, want id %d and email %s", got, user.ID, user.Email)
 	}
 	if !hasType(e.auditTypes(), "login_success") {

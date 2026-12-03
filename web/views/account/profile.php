@@ -9,7 +9,8 @@
 
 use Clara\View;
 
-/** @var string $email */
+/** @var string $email empty when the account has no address (REQ-DB-058) */
+/** @var string $username */
 /** @var array<string, mixed>|null $region the §4.30 region state, null when it could not be read */
 /** @var array<string, string> $regionOptions code => display text, REQ-DB-006 order */
 /** @var callable(string): string $regionLabel */
@@ -19,8 +20,10 @@ use Clara\View;
 <dl class="row small mb-4 clara-account-identity">
     <dt class="col-sm-3 text-body-secondary"><?= View::e($view->t('account.profile.name')) ?></dt>
     <dd class="col-sm-9"><?= View::e($view->displayName()) ?></dd>
+    <dt class="col-sm-3 text-body-secondary"><?= View::e($view->t('account.profile.username')) ?></dt>
+    <dd class="col-sm-9"><?= View::e($username ?? '') ?></dd>
     <dt class="col-sm-3 text-body-secondary"><?= View::e($view->t('account.profile.email')) ?></dt>
-    <dd class="col-sm-9"><?= View::e($email) ?></dd>
+    <dd class="col-sm-9"><?= $email !== '' ? View::e($email) : '<span class="text-body-secondary">' . View::e($view->t('account.profile.no_email')) . '</span>' ?></dd>
 </dl>
 
 <h2 class="h6"><?= View::e($view->t('account.profile.preferences')) ?></h2>

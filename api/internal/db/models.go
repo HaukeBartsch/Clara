@@ -58,7 +58,10 @@ type Project struct {
 
 // Users (REQ-DB-008, GD-18/GD-19).
 type User struct {
-	ID           int64
+	ID int64
+	// Username names the account (REQ-AUTH-106); unique by its lower-cased key.
+	Username string
+	// Email is the account's address, "" when it has none (REQ-DB-058).
 	Email        string
 	DisplayName  string
 	Enabled      bool

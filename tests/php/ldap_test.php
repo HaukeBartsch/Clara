@@ -290,6 +290,19 @@ describe('directory bind mechanics (Sequence B, §2.2)', function (): void {
         assert_same('researcher@example.org', LdapAttempt::identity($entry, 'MAIL', 'CN')['email']);
     });
 
+    it('takes the username from UID_ATTR, first value, whatever case the attribute came back in (§2.15)', function (): void {
+        $entry = [
+            'uid' => ['count' => 2, '0' => ' HBar ', '1' => 'hbar2'],
+            'mail' => ['count' => 1, '0' => 'h.bar@example.org'],
+        ];
+
+        $identity = LdapAttempt::identity($entry, 'mail', 'cn', 'UID');
+
+        assert_same('HBar', $identity['username'], 'trimmed, as the directory spells it — the API keys it (REQ-AUTH-106)');
+        assert_same('', LdapAttempt::identity(['mail' => $entry['mail']], 'mail', 'cn', 'uid')['username'],
+            'an entry without the attribute names no username; the API derives one from the address');
+    });
+
     it('reports no identity rather than inventing one when the entry carries no address', function (): void {
         $identity = LdapAttempt::identity(['cn' => ['count' => 1, '0' => 'Rae Researcher']], 'mail', 'cn');
 
@@ -396,6 +409,16 @@ describe('the credential race over its launcher (Sequence I, §2.9)', function (
         assert_same('unreachable', $result['outcomes']['ldap-1']);
     });
 
+    it('lets a bind that produced a username but no address win (§2.15)', function (): void {
+        $launcher = new FakeLdapLauncher(['ldap-1' => ['outcome' => 'ok', 'username' => 'hbar', 'email' => '']]);
+
+        $race = new LdapRace(test_config(), new Logger('error', true), $launcher);
+        $result = $race->finish($race->start([ldap_server(1)], 'hbar', 'pw'));
+
+        assert_same('hbar', $result['winner']['username'] ?? null, 'the directory username names the account');
+        assert_same('', $result['winner']['email'] ?? null, 'the address is optional (REQ-DB-058)');
+    });
+
     it('carries every failure through as its own word', function (): void {
         $launcher = new FakeLdapLauncher([
             'ldap-1' => ['outcome' => 'bad_password'],
@@ -479,7 +502,7 @@ describe('login with a directory source (Sequence I, §2.9)', function (): void 
     it_needs_directory_support('logs in as the address the directory holds, not the one typed', function (): void {
         $_SESSION = ['csrf_token' => str_repeat('c', 64)];
         $launcher = new FakeLdapLauncher(['ldap-2' => [
-            'outcome' => 'ok', 'email' => 'from@dir2.example', 'display_name' => 'Rae Researcher',
+            'outcome' => 'ok', 'username' => 'rae', 'email' => 'from@dir2.example', 'display_name' => 'Rae Researcher',
         ]]);
         api_route('/api/v1/auth/login', [
             'id' => 21, 'email' => 'from@dir2.example', 'display_name' => 'Rae Researcher',
@@ -494,6 +517,9 @@ describe('login with a directory source (Sequence I, §2.9)', function (): void 
 
         $body = api_request_body('/api/v1/auth/login');
         assert_same('ldap', $body['source']);
+        assert_same('rae', $body['username'] ?? null, 'the directory username (UID_ATTR) names the account (§2.15)');
+        assert_same('from@dir2.example', $body['email'] ?? null, 'beside the directory address');
+        assert_true(!array_key_exists('identifier', $body), 'what was typed is not the identity on this leg');
         assert_same('ldap-2', $body['provider'], 'Sequence C names the concrete winning source (§2.3)');
         assert_same('Hospital 2', $body['source_name'], 'and records the name the user selected (REQ-AUTH-067)');
         assert_same('Rae Researcher', $body['display_name'], 'the name a first sign-in gives the account (REQ-AUTH-091)');

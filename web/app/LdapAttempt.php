@@ -94,17 +94,20 @@ final class LdapAttempt
     }
 
     /**
-     * The identity an entry carries: its address under the configured claim and its
-     * display name (§2.2 step 1, REQ-AUTH-004). Directories return attribute names in
+     * The identity an entry carries: its username under UID_ATTR, its address under the
+     * configured claim and its display name (§2.2 step 1, REQ-AUTH-004, REQ-AUTH-107).
+     * Whether the username is a valid one — or the address has to stand in for it — is
+     * the API's decision (§2.15). Directories return attribute names in
      * whatever case they like, so the lookup is case-insensitive; multi-valued
      * attributes contribute their first value, which is what every directory client
      * does and what a `mail`-typed attribute almost always means in practice.
      *
      * @param array<string, mixed> $attributes the entry's raw attributes, lower-cased keys
      */
-    public static function identity(array $attributes, string $emailAttr, string $nameAttr): array
+    public static function identity(array $attributes, string $emailAttr, string $nameAttr, string $uidAttr = ''): array
     {
         return [
+            'username' => $uidAttr === '' ? '' : trim(self::firstValue($attributes, $uidAttr)),
             'email' => strtolower(trim(self::firstValue($attributes, $emailAttr))),
             'display_name' => self::firstValue($attributes, $nameAttr),
         ];

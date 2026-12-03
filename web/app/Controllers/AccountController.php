@@ -39,6 +39,7 @@ final class AccountController extends Controller
 
         return $this->page('account/profile', [
             'pageTitle' => $this->i18n->t('account.section.profile'),
+            'username' => Session::username(),
             'email' => Session::email(),
             'region' => is_array($region) ? $region : null,
             'regionOptions' => Regions::options($this->i18n),
@@ -285,7 +286,7 @@ final class AccountController extends Controller
             'pageTitle' => $this->i18n->t('account.password.title'),
             'error' => $error,
             'hasLocalCredential' => Session::hasLocalCredential(),
-            'email' => Session::email(),
+            'email' => Session::username(),
             'nav' => Navigation::accountNav('password'),
         ], [
             'titleKey' => '',

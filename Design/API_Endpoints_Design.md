@@ -410,7 +410,7 @@ Every error is a JSON object with a consistent shape:
 | 400 | `validation_error` | design-time rejection of a data-dictionary entry — ill-formed expression, unknown/inactive reference, cycle, malformed name (`Data_Validation_Design.md` §6.2, §7.2, §9) — or an unexecutable transfer instruction / rejected transferred value at execution (§4.27); the reason is in `message` (REQ-VAL-029) |
 | 401 | `service_token_invalid` | missing/invalid `X-Internal-Service-Token` (audit `admin_rejected`) |
 | 401 | `session_revoked` | `X-Internal-Session-Epoch` no longer matches the acting user's session epoch — the account's sessions were ended since this one signed in (REQ-API-147; audit `admin_rejected`). PHP ends the session. |
-| 401 | `account_not_found` | local login with an email that has no user row (REQ-AUTH-006); an LDAP or OAuth2 sign-in whose address is not an address or matches two accounts ignoring case, where REQ-AUTH-091 would otherwise create the account (audit `login_failure`, reason `account_not_found` / `account_ambiguous`) |
+| 401 | `account_not_found` | local login with an identifier that resolves to no user row (REQ-AUTH-006, REQ-AUTH-087); an LDAP or OAuth2 sign-in whose username is absent or invalid, or asserted and held by another account, where REQ-AUTH-091 would otherwise create the account (audit `login_failure`, reason `username_invalid` / `username_taken`; `account_ambiguous` stays as a defensive branch — `Authentication_Authorization_Design.md` §2.15) |
 | 401 | `bad_password` | local login: the account has no stored hash, or the password does not match (GD-18, REQ-AUTH-050; the two cases are not distinguished; audit `login_failure`) |
 | 401 | `invalid_setup_token` | invite/reset completion with an unknown, expired, consumed, or wrong-purpose token (Sequence H, §4.3; the causes are not distinguished, REQ-API-120/121) |
 | 403 | `forbidden` | insufficient permission; project or record outside the acting user's visibility (uniform, REQ-API-007); unknown/disabled acting user (audit `admin_rejected`) |
@@ -430,15 +430,15 @@ Every error is a JSON object with a consistent shape:
 ```
 
 ```json
-{ "email": "user@example.org", "source": "local", "password": "***" }
+{ "identifier": "kari", "source": "local", "password": "***" }
 ```
 
 ```json
-{ "email": "user@example.org", "source": "local", "password": "***", "mfa_code": "492817" }
+{ "identifier": "kari", "source": "local", "password": "***", "mfa_code": "492817" }
 ```
 
 ```json
-{ "email": "user@example.org", "source": "local", "first_factor": "eyJ2IjoiZmYxIiw…", "mfa_code": "492817" }
+{ "identifier": "kari", "source": "local", "first_factor": "eyJ2IjoiZmYxIiw…", "mfa_code": "492817" }
 ```
 
 On the second call of a two-factor challenge the handle from `POST /api/v1/auth/verify-password` below stands in for `password` (REQ-API-131, DEV-API-19): the user enters one code, and nothing between the two calls has to hold their password. A handle is accepted only where a second factor still guards the account, so it cannot complete a login by itself; a forged, misdirected or expired one answers 401 `first_factor_expired` and does not count toward the lockout (REQ-AUTH-035).
@@ -448,7 +448,7 @@ An optional `source_name` carries the authentication-source name the user select
 An optional `attempts` carries the per-source outcomes of a failed named-source credential race (`Authentication_Authorization_Design.md` §2.9) so the single finalizing call yields exactly one `login_failure` with the losing attempts' detail (`Audit_Logging_Design.md` §3.1, DEV-AUD-5):
 
 ```json
-{ "email": "user@example.org", "source": "ldap", "provider": "ldap-1",
+{ "username": "kari", "email": "user@example.org", "source": "ldap", "provider": "ldap-1",
   "source_name": "Hospital 2", "attempts": { "local": "bad_password", "ldap-2": "unreachable" } }
 ```
 
@@ -456,7 +456,7 @@ The map is source-id → outcome (e.g. `bad_password`, `unreachable`) and MUST n
 
 Such a call **reports a failure and authenticates nothing** (REQ-API-135, DEV-API-21): no user object, no bootstrap promotion, no `auth_source`/`last_login_at` write, and it never reaches the two-factor gate — for `source: "ldap"` the API trusts the PHP layer's word, so falling through would turn a race that bound nobody into a session. The `password` attribute is ignored on it. A successful login carries no `attempts`.
 
-**The `oauth2` leg (REQ-API-044, REQ-AUTH-076…082/086, `Authentication_Authorization_Design.md` §2.1/§2.10).** The body names no identity: `provider` is the issuer, and `authorization_code`, `code_verifier` and `assertion_nonce` come from PHP's single-use browser transaction (the values `POST /api/v1/auth/oauth/start` returned, plus the code from the provider's callback). An `email` sent beside them is never used as the identity. Before any account lookup the API redeems the code at the discovery document's token endpoint and verifies the returned ID token (Sequence J steps 1–7); the identity is the verified token's address, and the account is resolved by its (`iss`, `sub`) link first (`provider_subject_links`, REQ-DB-051, Sequence J step 8). The address lockout check (REQ-AUTH-035) therefore runs after verification on this leg, never on a caller-supplied address. Refusals specific to this leg:
+**The `oauth2` leg (REQ-API-044, REQ-AUTH-076…082/086, `Authentication_Authorization_Design.md` §2.1/§2.10).** The body names no identity: `provider` is the issuer, and `authorization_code`, `code_verifier` and `assertion_nonce` come from PHP's single-use browser transaction (the values `POST /api/v1/auth/oauth/start` returned, plus the code from the provider's callback). A `username`, `identifier` or `email` sent beside them is never used as the identity. Before any account lookup the API redeems the code at the discovery document's token endpoint and verifies the returned ID token (Sequence J steps 1–7); the identity is the verified token's username and address (`Authentication_Authorization_Design.md` §2.15), and the account is resolved by its (`iss`, `sub`) link first (`provider_subject_links`, REQ-DB-051, Sequence J step 8). The account lockout check (REQ-AUTH-035) therefore runs after verification on this leg, never on a caller-supplied identity. Refusals specific to this leg:
 
 | Status | `error` | Cause |
 |---|---|---|
@@ -525,7 +525,7 @@ The API verifies the token (`Authentication_Authorization_Design.md` §2.14 L2.3
 
 The token, its signature and its claims other than issuer and subject are never logged or audited (REQ-AUTH-036). A failed transaction leaves no `jti` row, so the provider's retry is accepted.
 
-**`POST /api/v1/auth/verify-password`** — `{ "email": "…", "password": "***" }`: the side-effect-free verify step of the named-source credential race (`Authentication_Authorization_Design.md` §2.9, REQ-API-123). Runs the login endpoint's hash check and account-active rule only and answers `ok` / `bad_password` / `account_disabled` / `account_expired` — no `last_login_at`/`auth_source` write, no audit event, no user object; login finalizes exactly once through `POST /api/v1/auth/login`. Pre-authentication: service token only, no `X-Internal-User-Id` (DEV-API-17); password never logged (REQ-AUTH-036).
+**`POST /api/v1/auth/verify-password`** — `{ "identifier": "…", "password": "***" }` (a username or an address, resolved per `Authentication_Authorization_Design.md` §2.15): the side-effect-free verify step of the named-source credential race (`Authentication_Authorization_Design.md` §2.9, REQ-API-123). Runs the login endpoint's hash check and account-active rule only and answers `ok` / `bad_password` / `account_disabled` / `account_expired` — no `last_login_at`/`auth_source` write, no audit event, no user object; login finalizes exactly once through `POST /api/v1/auth/login`. Pre-authentication: service token only, no `X-Internal-User-Id` (DEV-API-17); password never logged (REQ-AUTH-036).
 
 For an account a second factor still guards, the `ok` answer additionally carries the handle the challenge's second login call presents in place of the password (REQ-API-131, DEV-API-19):
 
@@ -540,7 +540,7 @@ Processing (in order, `Authentication_Authorization_Design.md` §2.3): for `sour
 200 — the user object (used by all §4.4 user endpoints):
 
 ```json
-{ "id": 3, "email": "user@example.org", "display_name": "User", "enabled": true, "is_admin": true,
+{ "id": 3, "username": "kari", "email": "user@example.org", "display_name": "User", "enabled": true, "is_admin": true,
   "auth_source": "oauth2", "ui_language": "en", "ui_theme": null,
   "last_login_at": "2026-09-20 08:14:05", "valid_until": null, "status": "active",
   "tfa_method": "off", "session_epoch": 0,
@@ -567,10 +567,10 @@ All four require `is_admin`; a call by a non-admin is rejected (403 `forbidden`)
 
 | Endpoint | Contract |
 |---|------|
-| `GET /api/v1/users` | 200 — array of user objects (`id`, `email`, `display_name`, `enabled`, `is_admin`, `auth_source`, `last_login_at`, `valid_until`, `status`, **`tfa_method`** (`off` \| `totp` \| `email`, GD-21, REQ-API-116) — the full user object of §4.3) (REQ-API-046) |
-| `GET /api/v1/users/search` | One page of the accounts, searched and filtered in SQL (REQ-API-186). Query, every parameter optional: `q` (≤ 200 bytes; part of the address or the display name, compared lower-cased with `LIKE … ESCAPE '!'`, so `%` and `_` are literal), `source` (`local` \| `ldap` \| `oauth2`), `projects=none` (no `user_projects` row), `not_in_project=<id>` (no `user_projects` row for that project), `enabled=1`, `sort` (`email`, the default: address then id \| `created`: `created_at` newest first, then id), `limit` (default 50, capped at 200), `offset` (0…1 000 000). Any other value of a named parameter → 400 `invalid_request`. 200 `{ "users": [ … ], "total": 120, "limit": 50, "offset": 50 }`: each entry is the user object of the row above plus `created_at` (UTC, as stored) and `project_count` (its `user_projects` rows); `total` counts the matches before paging. Three readers: the Control Panel's Users list (`User_Interface_Design.md` §5.1), the Members page's account suggestions (§5.3: `q`, `enabled=1`, `not_in_project`), and the Audits user filter's suggestions and its address-to-id lookup (§5.6: `q`). Not audited, like the list above. |
-| `POST /api/v1/users` | body `{ "email": "…", "display_name": "…", "valid_days": 90, "password": "***" }` (`valid_days` ≥ 0, `0` = indefinite; `password` optional — stored only as an argon2id hash, REQ-AUTH-050); a new account → 201 user object; a disabled account with the same email is re-enabled → 200 user object (re-enabling resets the inactivity clock, REQ-AUTH-053) (REQ-API-047); audit `user_created` (`re_enabled` flag, `valid_until`) |
-| `PUT /api/v1/users/{id}` | body — any subset of `{ "enabled": true\|false, "is_admin": true\|false, "valid_days": 90, "password": "***" }`; `enabled` is authoritative (idempotent, REQ-API-042); `is_admin` grants/revokes the system-administrator flag (idempotent like `enabled`, REQ-API-136) — any change that would leave zero **enabled** administrators (a revocation, a disabling, or both in one call) is rejected 409 `conflict` with nothing written and no audit entry (REQ-AUTH-068); the guard rides the same UPDATE statement that writes the row (`… WHERE id = ? AND EXISTS (SELECT 1 FROM users AS u2 WHERE u2.is_admin = 1 AND u2.enabled = 1 AND u2.id <> users.id)`), evaluated under the write lock so concurrent revocations cannot race to zero; `valid_days` re-sets `valid_until` (`0` → `NULL` = indefinite, REQ-AUTH-052); `password` set/resets the local hash, an **empty string clears** it (never returned, never logged, REQ-AUTH-036); re-enabling resets the inactivity clock (REQ-AUTH-053); 200 user object; disabling a user denies the effective permissions of that user's API tokens at call time (REQ-AUTH-033, REQ-API-048); a disabling or a password write raises the account's `session_epoch` in the same transaction, ending its PHP sessions, and the returned user object carries the new value (REQ-AUTH-074); audit `user_updated` with the changed attributes (`enabled`, `is_admin` old/new, `valid_until`, `password_changed` — the password value itself is never in the trail) |
+| `GET /api/v1/users` | 200 — array of user objects (`id`, `username`, `email` — `null` without an address, `display_name`, `enabled`, `is_admin`, `auth_source`, `last_login_at`, `valid_until`, `status`, **`tfa_method`** (`off` \| `totp` \| `email`, GD-21, REQ-API-116) — the full user object of §4.3) (REQ-API-046) |
+| `GET /api/v1/users/search` | One page of the accounts, searched and filtered in SQL (REQ-API-186). Query, every parameter optional: `q` (≤ 200 bytes; part of the username, the address or the display name, compared lower-cased with `LIKE … ESCAPE '!'`, so `%` and `_` are literal), `source` (`local` \| `ldap` \| `oauth2`), `projects=none` (no `user_projects` row), `not_in_project=<id>` (no `user_projects` row for that project), `enabled=1`, `sort` (`username`, the default: `username_key` then id \| `email`: `email_key` then id, accounts without an address last \| `created`: `created_at` newest first, then id), `limit` (default 50, capped at 200), `offset` (0…1 000 000). Any other value of a named parameter → 400 `invalid_request`. 200 `{ "users": [ … ], "total": 120, "limit": 50, "offset": 50 }`: each entry is the user object of the row above plus `created_at` (UTC, as stored) and `project_count` (its `user_projects` rows); `total` counts the matches before paging. Three readers: the Control Panel's Users list (`User_Interface_Design.md` §5.1), the Members page's account suggestions (§5.3: `q`, `enabled=1`, `not_in_project`), and the Audits user filter's suggestions and its address-to-id lookup (§5.6: `q`). Not audited, like the list above. |
+| `POST /api/v1/users` | body `{ "username": "…", "email": "…", "display_name": "…", "valid_days": 90, "password": "***" }` (`username` required and valid, `email` optional — `Authentication_Authorization_Design.md` §2.15; either one held by another account → 409 `conflict`, an invalid one → 400 `invalid_request`) (`valid_days` ≥ 0, `0` = indefinite; `password` optional — stored only as an argon2id hash, REQ-AUTH-050); a new account → 201 user object; a disabled account with the same username is re-enabled → 200 user object (re-enabling resets the inactivity clock, REQ-AUTH-053) (REQ-API-047); audit `user_created` (`re_enabled` flag, `valid_until`) |
+| `PUT /api/v1/users/{id}` | body — any subset of `{ "enabled": true\|false, "is_admin": true\|false, "valid_days": 90, "password": "***", "username": "…", "email": "…"\|null }`; `username`/`email` change the account's identifier or address and `email: null` removes the address (REQ-API-191): a value held by another account → 409 `conflict`, an invalid one → 400 `invalid_request`, removing the address while the account's two-factor method is `email` → 409 `conflict` — nothing written in each case; an applied change keeps the session epoch and is audited in `user_updated` with `{old, new}`; `enabled` is authoritative (idempotent, REQ-API-042); `is_admin` grants/revokes the system-administrator flag (idempotent like `enabled`, REQ-API-136) — any change that would leave zero **enabled** administrators (a revocation, a disabling, or both in one call) is rejected 409 `conflict` with nothing written and no audit entry (REQ-AUTH-068); the guard rides the same UPDATE statement that writes the row (`… WHERE id = ? AND EXISTS (SELECT 1 FROM users AS u2 WHERE u2.is_admin = 1 AND u2.enabled = 1 AND u2.id <> users.id)`), evaluated under the write lock so concurrent revocations cannot race to zero; `valid_days` re-sets `valid_until` (`0` → `NULL` = indefinite, REQ-AUTH-052); `password` set/resets the local hash, an **empty string clears** it (never returned, never logged, REQ-AUTH-036); re-enabling resets the inactivity clock (REQ-AUTH-053); 200 user object; disabling a user denies the effective permissions of that user's API tokens at call time (REQ-AUTH-033, REQ-API-048); a disabling or a password write raises the account's `session_epoch` in the same transaction, ending its PHP sessions, and the returned user object carries the new value (REQ-AUTH-074); audit `user_updated` with the changed attributes (`enabled`, `is_admin` old/new, `valid_until`, `password_changed` — the password value itself is never in the trail) |
 
 **Two-factor endpoints (GD-21).** Self-service (acting user = self; also valid in the pending-first-factor context of `Authentication_Authorization_Design.md` §2.7 under a mandate), REQ-API-115:
 
@@ -579,13 +579,13 @@ All four require `is_admin`; a call by a non-admin is rejected (403 `forbidden`)
 | `GET /api/v1/users/me/tfa` | 200 `{ "method": "off\|totp\|email", "enrolled_at": … }` — never the secret or a code |
 | `POST /api/v1/users/me/tfa/totp/enroll` | 200 `{ "secret": "<base32>", "otpauth_uri": "otpauth://totp/…" }` — shown once; pending until confirmed (REQ-AUTH-056) |
 | `POST /api/v1/users/me/tfa/totp/confirm` | body `{ "code": "…" }`; a valid current RFC 6238 code activates `totp` and returns `{ "recovery_codes": [ … ] }` exactly once; wrong → 400 `bad_code`; audit `tfa_enrolled` |
-| `POST /api/v1/users/me/tfa/email/start` | sends a confirmation code to the account address via the SMTP relay; 409 `smtp_not_configured` without one; rate-limited per account (REQ-AUTH-057) |
+| `POST /api/v1/users/me/tfa/email/start` | sends a confirmation code to the account address via the SMTP relay; 409 `smtp_not_configured` without one; 409 `no_address` for an account without an address (REQ-AUTH-109); rate-limited per account (REQ-AUTH-057) |
 | `POST /api/v1/users/me/tfa/email/confirm` | body `{ "code": "…" }`; activates `email`, returns the recovery codes once; audit `tfa_enrolled` |
 | `POST /api/v1/users/me/tfa/disable` | requires a valid current code or recovery code; sets method `off`, clears secret/codes; audit `tfa_disabled` |
 
 Administrator (requires `is_admin`), REQ-API-116: `POST /api/v1/users/{id}/tfa/reset` — deletes the account's `user_two_factor` row back to `off` (lost device/email) and raises the account's `session_epoch` (REQ-AUTH-074); 200 `{ "status": "ok", "session_epoch": n }`; audit `tfa_reset`. No endpoint ever returns a secret, pending code, or recovery code outside its single enrollment/activation response.
 
-**Password lifecycle endpoints (GD-22/GD-23).** Administrator: `POST /api/v1/users/{id}/invite` — sends the invitation email with a single-use `invite` token to the account's address (REQ-AUTH-060); requires `is_admin`; 409 `smtp_not_configured` without a relay (the admin then sets the password directly); a re-invite replaces any outstanding invite token (the old link dies); 200 `{ "ok": true }` — the token value is never in the response; audit `user_invited` (REQ-API-117). Self-service: `PUT /api/v1/users/me/password` with `{ "current_password": "…", "new_password": "…" }` — current password verified against `password_hash` first (failure → 401 `bad_password`, audit-logged, counted toward the REQ-AUTH-035 lockout), then the new argon2id hash is stored and the account's `session_epoch` raised — its other sessions end — and the answer is 200 `{ "ok": true, "session_epoch": n }`, which the calling session adopts (REQ-AUTH-074); accounts without a local credential → 409 `no_local_credential`; audit `password_changed` (REQ-AUTH-061, REQ-API-118).
+**Password lifecycle endpoints (GD-22/GD-23).** Administrator: `POST /api/v1/users/{id}/invite` — sends the invitation email with a single-use `invite` token to the account's address (REQ-AUTH-060); requires `is_admin`; 409 `smtp_not_configured` without a relay and 409 `no_address` for an account without an address (the admin then sets the password directly, REQ-AUTH-109); a re-invite replaces any outstanding invite token (the old link dies); 200 `{ "ok": true }` — the token value is never in the response; audit `user_invited` (REQ-API-117). Self-service: `PUT /api/v1/users/me/password` with `{ "current_password": "…", "new_password": "…" }` — current password verified against `password_hash` first (failure → 401 `bad_password`, audit-logged, counted toward the REQ-AUTH-035 lockout), then the new argon2id hash is stored and the account's `session_epoch` raised — its other sessions end — and the answer is 200 `{ "ok": true, "session_epoch": n }`, which the calling session adopts (REQ-AUTH-074); accounts without a local credential → 409 `no_local_credential`; audit `password_changed` (REQ-AUTH-061, REQ-API-118).
 
 ### 4.5 Projects (REQ-API-049…052)
 
@@ -654,7 +654,7 @@ Both endpoints require `is_admin` (master spec: administrator users assign users
 **`GET /api/v1/projects/{id}/users`** — 200 — the project's members:
 
 ```json
-[ { "user_id": 3, "email": "user@example.org", "display_name": "User",
+[ { "user_id": 3, "username": "kari", "email": "user@example.org", "display_name": "User",
     "role": "data-entry", "token_present": true, "enabled": true } ]
 ```
 
@@ -673,7 +673,7 @@ Both endpoints require `is_admin` (master spec: administrator users assign users
 Response shape for add and rotation:
 
 ```json
-{ "user_id": 3, "email": "user@example.org", "display_name": "User",
+{ "user_id": 3, "username": "kari", "email": "user@example.org", "display_name": "User",
   "role": "data-entry", "token": "8f2b1c9e-4a7d-4f6a-9c3e-1d0b5a2f6e83" }
 ```
 
@@ -1354,8 +1354,10 @@ There is no `limit`/`cursor`: an export covers **every** entry the filters match
 
 Default response — `application/zip`, streamed: a ZIP written straight to the response (`archive/zip` over the `ResponseWriter`; non-seekable output, so entries carry data descriptors) holding one deflate-compressed CSV member named `audit_events.csv` or `audit_record_views.csv` by `type`, with `Content-Disposition: attachment; filename="audit_<type>_<YYYY-MM-DD>_<HHMM>.zip"` (UTC, the name sanitized of quotes and path characters as the dictionary ZIP's is) and `Cache-Control: no-store`. Entries are written **chronologically** (`created_at, id` ascending — an archive reads front to back, unlike the reverse-chronological listing), one row per entry behind a header row:
 
-- events: `id, created_at, source, user_id, email, token, project_id, arm_num, role, target_record, event_type, details` — the full fixed-column set plus the payload as stored JSON text (`Audit_Logging_Design.md` §2);
-- views: `id, created_at, user_id, email, token, project_id, record_ids, instruments`.
+- events: `id, created_at, source, user_id, username, email, token, project_id, arm_num, role, target_record, event_type, details` — the full fixed-column set plus the payload as stored JSON text (`Audit_Logging_Design.md` §2);
+- views: `id, created_at, user_id, username, email, token, project_id, record_ids, instruments`.
+
+`username` is not a stored audit column: it is the acting account's **current** username, joined from `users` by `user_id` (empty when the entry has no account), so an entry written before a rename shows the new name — the rename itself is in the trail as `user_updated` (`Audit_Logging_Design.md` §2).
 
 Every cell passes CSV formula neutralization (REQ-VAL-032) as record exports do; the response carries no BOM (REQ-EXP-016). One row in hand at a time — the log is never materialized (REQ-TECH-011).
 
@@ -1556,7 +1558,7 @@ No audit entry: issuing a code changes nothing until it is redeemed. The same tr
 
 ```json
 { "grant": "<64 hex characters>", "expires_in": 27310,
-  "user": { "id": 21, "email": "kari.nordmann@hospital.example.org", "display_name": "Kari Nordmann" } }
+  "user": { "id": 21, "username": "kari", "email": "kari.nordmann@hospital.example.org", "display_name": "Kari Nordmann" } }
 ```
 
 `expires_in` counts to `session_issued_at + SESSION_LIFETIME`. Audit `sso_login` `{client_id}`, with the account as acting user.
@@ -1565,7 +1567,7 @@ No audit entry: issuing a code changes nothing until it is redeemed. The same tr
 
 ```json
 { "active": true, "reason": "", "expires_in": 27010,
-  "user": { "id": 21, "email": "kari.nordmann@hospital.example.org", "display_name": "Kari Nordmann" } }
+  "user": { "id": 21, "username": "kari", "email": "kari.nordmann@hospital.example.org", "display_name": "Kari Nordmann" } }
 ```
 
 With `active: false`, `reason` is `unknown` (no such grant, or another client's), `ended`, `expired`, `account_disabled`, `account_expired` or `session_revoked`, and `user` is omitted. A check writes no audit entry.

@@ -185,6 +185,7 @@ final class TwoFactorController extends Controller
             'bad_mfa_code' => $this->i18n->t('tfa.failure.code'),
             'code_send_limited' => Messages::rateLimited($this->i18n, $e),
             'smtp_not_configured' => $this->i18n->t('tfa.failure.no_email'),
+            'no_address' => $this->i18n->t('tfa.email_no_address'),
             'smtp_send_failed' => $this->i18n->t('tfa.failure.send_failed'),
             // A conflict names what was already true — an enabled factor, or no
             // enrollment pending — and the §3.4 table shows the API's reason for it.
@@ -195,6 +196,7 @@ final class TwoFactorController extends Controller
             'step' => $panel,
             'error' => $error,
             'emailUnavailable' => $e->code() === 'smtp_not_configured',
+            'emailNoAddress' => $e->code() === 'no_address',
         ]);
     }
 
@@ -235,6 +237,11 @@ final class TwoFactorController extends Controller
      */
     private function render(?array $status, array $view = []): Response
     {
+        // Signed in, the session knows the address; in the pre-session wizard the API's
+        // 409 no_address is what tells (§2.15).
+        $noAddress = !empty($view['emailNoAddress'])
+            || (Session::isAuthenticated() && !Session::hasPendingSecondFactor() && Session::email() === '');
+
         return $this->page('account/two_factor', [
             'pageTitle' => $this->i18n->t('tfa.title'),
             'tfa' => $status ?? $this->status(),
@@ -243,8 +250,10 @@ final class TwoFactorController extends Controller
             'otpauthUri' => (string) ($view['otpauthUri'] ?? ''),
             'recoveryCodes' => is_array($view['recoveryCodes'] ?? null) ? $view['recoveryCodes'] : [],
             'error' => (string) ($view['error'] ?? ''),
-            // The e-mail method is offered unless this very render learned it cannot be.
-            'emailAvailable' => empty($view['emailUnavailable']),
+            // The e-mail method is offered unless this very render learned it cannot be,
+            // or the account has no address to send codes to (REQ-AUTH-109).
+            'emailAvailable' => empty($view['emailUnavailable']) && !$noAddress,
+            'emailNoAddress' => $noAddress,
             // A section of the account page (§2.8, REQ-UI-063).
             'nav' => Navigation::accountNav('two_factor'),
             // The single sign-on note (REQ-UI-085): null for anyone but an administrator,
