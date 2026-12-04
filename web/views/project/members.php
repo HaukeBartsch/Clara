@@ -130,18 +130,23 @@ $roleOptions = static function (?string $current) use ($roles, $view): string {
                         <input type="hidden" name="email" value="<?= View::e($email) ?>">
                         <button class="btn btn-sm btn-outline-warning" type="submit"><?= View::e($view->t('members.rotate')) ?></button>
                     </form>
-                    <form method="post" action="<?= $base ?>?action=adopt_token" class="d-inline-flex gap-1 align-middle"
-                          data-clara-confirm="<?= View::e($view->t('members.confirm_adopt', ['email' => $email])) ?>">
-                        <?= $view->csrfField() ?>
-                        <input type="hidden" name="user_id" value="<?= $uid ?>">
-                        <input type="hidden" name="email" value="<?= View::e($email) ?>">
-                        <label class="visually-hidden" for="adopt-<?= $uid ?>"><?= View::e($view->t('members.adopt_label', ['email' => $email])) ?></label>
-                        <input class="form-control form-control-sm font-monospace" type="password" id="adopt-<?= $uid ?>" name="token"
-                               required minlength="32" maxlength="32" pattern="[0-9A-F]{32}" autocomplete="off" spellcheck="false"
-                               size="20" placeholder="<?= View::e($view->t('members.adopt_placeholder')) ?>"
-                               title="<?= View::e($view->t('members.adopt_hint')) ?>">
-                        <button class="btn btn-sm btn-outline-warning" type="submit"><?= View::e($view->t('members.adopt')) ?></button>
-                    </form>
+                    <?php // Adoption is a migration aid, rarely needed: closed until asked for, so an
+                          // empty input never reads as "no token yet" (REQ-AUTH-090). ?>
+                    <details class="d-inline-block align-middle clara-adopt">
+                        <summary class="btn btn-sm btn-outline-secondary"><?= View::e($view->t('members.adopt_toggle')) ?></summary>
+                        <form method="post" action="<?= $base ?>?action=adopt_token" class="d-flex gap-1 mt-1"
+                              data-clara-confirm="<?= View::e($view->t('members.confirm_adopt', ['email' => $email])) ?>">
+                            <?= $view->csrfField() ?>
+                            <input type="hidden" name="user_id" value="<?= $uid ?>">
+                            <input type="hidden" name="email" value="<?= View::e($email) ?>">
+                            <label class="visually-hidden" for="adopt-<?= $uid ?>"><?= View::e($view->t('members.adopt_label', ['email' => $email])) ?></label>
+                            <input class="form-control form-control-sm font-monospace" type="password" id="adopt-<?= $uid ?>" name="token"
+                                   required minlength="32" maxlength="32" pattern="[0-9A-F]{32}" autocomplete="off" spellcheck="false"
+                                   size="20" placeholder="<?= View::e($view->t('members.adopt_placeholder')) ?>"
+                                   title="<?= View::e($view->t('members.adopt_hint')) ?>">
+                            <button class="btn btn-sm btn-outline-warning" type="submit"><?= View::e($view->t('members.adopt')) ?></button>
+                        </form>
+                    </details>
                     <form method="post" action="<?= $base ?>?action=remove_member" class="d-inline"
                           data-clara-confirm="<?= View::e($view->t('members.confirm_remove', ['email' => $email])) ?>">
                         <?= $view->csrfField() ?>

@@ -871,6 +871,9 @@ describe('project page — Members (§5.3, REQ-UI-013)', function (): void {
         assert_same(1, preg_match('/action=adopt_token"[^>]*data-clara-confirm=/', $body));
         assert_same(1, preg_match('/<input[^>]*type="password"[^>]*name="token"[^>]*pattern="\[0-9A-F\]\{32\}"[^>]*autocomplete="off"/', $body));
         assert_same(0, preg_match('/name="token"[^>]*value=/', $body), 'the adoption input carries no value');
+        // …and sits closed behind its disclosure, so an empty input never reads as a missing token.
+        assert_same(1, preg_match('/<details class="[^"]*clara-adopt">\s*<summary[^>]*>Use existing REDCap token…<\/summary>\s*<form[^>]*action=adopt_token"/u', $body));
+        assert_contains('>Replace token</button>', $body);
         assert_contains('No role (full permissions)', $body);
         assert_not_contains('clara-new-token', $body);
     });
