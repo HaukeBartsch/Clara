@@ -730,6 +730,29 @@ func (s *Store) ListAssignmentsByUser(ctx context.Context, userID int64) ([]Assi
 	return out, rows.Err()
 }
 
+// ListProjectNamesByUser returns the names of the projects a user is a member of, in
+// name order — what a registered sign-in client is told about the user's projects
+// (REQ-AUTH-094, DEV-AUTH-27). Membership only: is_admin's view of every project is
+// not membership.
+func (s *Store) ListProjectNamesByUser(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT p.project_name FROM user_projects up JOIN projects p ON p.id = up.project_id
+		 WHERE up.user_id = ? ORDER BY p.project_name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // SetAssignmentRole changes the membership's role; an invalid roleID
 // means role-less = full permissions (REQ-AUTH-022).
 func (s *Store) SetAssignmentRole(ctx context.Context, userID, projectID int64, roleID sql.NullInt64) error {

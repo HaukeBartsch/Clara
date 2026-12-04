@@ -990,7 +990,7 @@ repeats in the browser on every load: a model directory modified after install f
 
 ### 14.2 Signing in to other applications with CLARA (optional)
 
-Another application on the same site (FIONA is the first) can use CLARA's sign-in instead of its own password list. CLARA then shows its own login page, with the user's usual sources and second factor, and sends the user back signed in. The application keeps its own roles; CLARA tells it only whether the user is a CLARA administrator (`is_admin`), and FIONA gives or takes its own `admin` role to match. It also keeps its own sign-in, so it works the same way where there is no CLARA (`Design/Authentication_Authorization_Design.md` §2.13).
+Another application on the same site (FIONA is the first) can use CLARA's sign-in instead of its own password list. CLARA then shows its own login page, with the user's usual sources and second factor, and sends the user back signed in. The application keeps its own roles; CLARA tells it only whether the user is a CLARA administrator (`is_admin`) and which projects they are a member of (`projects`). FIONA gives or takes its own `admin` role to match, and gives the user, for each project, a role of that name with the permission `Project<name>` (plus the permissions of a FIONA role of the same name, if one exists), held in FIONA's session only. It also keeps its own sign-in, so it works the same way where there is no CLARA (`Design/Authentication_Authorization_Design.md` §2.13).
 
 1. Make a secret for the application: `openssl rand -hex 32`. In production it must be at least 32 bytes.
 2. Register the application in `/opt/clara/.env`:
@@ -1010,7 +1010,7 @@ Another application on the same site (FIONA is the first) can use CLARA's sign-i
    | Step | Request |
    |---|---|
    | sign in | browser → `GET https://clara.example.org:4444/sso/authorize?response_type=code&client_id=fiona&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…` (add `prompt=none` to check without showing CLARA's login) |
-   | redeem the code | server → `POST https://clara.example.org:4444/sso/token` (form fields `grant_type=authorization_code`, `client_id`, `client_secret`, `code`, `code_verifier`, `redirect_uri`) → `{grant, expires_in, user: {id, username, email, display_name, is_admin}}` (`email` `null` without an address) |
+   | redeem the code | server → `POST https://clara.example.org:4444/sso/token` (form fields `grant_type=authorization_code`, `client_id`, `client_secret`, `code`, `code_verifier`, `redirect_uri`) → `{grant, expires_in, user: {id, username, email, display_name, is_admin, projects}}` (`email` `null` without an address, `projects` the member projects' names) |
    | still signed in? | server → `POST https://clara.example.org:4444/sso/check` (`client_id`, `client_secret`, `grant`) every few minutes → `{active, reason}`; a 503 means "ask again later", not "signed out" |
    | sign out | browser → `GET https://clara.example.org:4444/sso/logout?client_id=fiona` (CLARA asks before signing out) |
 

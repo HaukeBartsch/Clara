@@ -9,7 +9,8 @@
  # §2.13). CLARA does the sign-in, with any of its sources (for example the
  # PingFederate source "PingFed"); FIONA keeps its own accounts, roles and permissions
  # in passwords.json. A drop-in replacement for AC.php: every function of AC.php is
- # here, unchanged, except check_logged() and check_logged_only().
+ # here, unchanged, except check_logged() and check_logged_only(), and the five role and
+ # permission functions named under "CLARA projects" below.
  #
  # Without a "Clara" -> "SSO" section in /data/config/config.json it behaves exactly
  # like AC.php. With one:
@@ -48,6 +49,16 @@
  # through CLARA and every grant check. CLARA decides: an "admin" role set by hand is
  # removed too when CLARA says the user is not an administrator. The role "admin" must
  # exist in passwords.json (it is not created); its permissions are not changed.
+ # CLARA projects: when CLARA's answer carries "projects" (CLARA since 2026-12-04,
+ # DEV-AUTH-27), a user signed in through CLARA has, for each CLARA project they are a
+ # member of, a role named after the project with the permission "Project<name>"
+ # (role "NO-PARK", permission "ProjectNO-PARK"), plus the permissions of a role of the
+ # same name in passwords.json if there is one (e.g. "Export"). These live in the
+ # session only (never in passwords.json), are renewed at every grant check, and are left out of the user
+ # administration page (/php/getRoles.php, getPermissions.php, getUser.php). For them
+ # check_role(), check_permission(), list_roles(), list_permissions() and
+ # list_permissions_for_user() differ from AC.php; the originals are kept as ac_list_*.
+ # A CLARA project named "admin" is ignored.
  # In CLARA's .env set SSO_CLIENT_n_LOGOUT_URI to redirect_uri + "?signed_out=1".
  #
 
@@ -541,6 +552,11 @@ function getUsersByRole( $role_in ) {
   function check_role( $role_in ) {
     global $_SESSION;
 
+    // a project role from CLARA (session only, see the header)
+    if (is_string($role_in) && in_array($role_in, clara_sso_session_projects(), true)) {
+       return true;
+    }
+
     // read the permissions database
     $d = loadDB();
     if (is_null($d)) {
@@ -660,6 +676,11 @@ function getUsersByRole( $role_in ) {
   function check_permission( $permission ) {
     global $_SESSION;
 
+    // a permission of a project role from CLARA (session only, see the header)
+    if (is_string($permission) && in_array($permission, clara_sso_project_permissions(), true)) {
+       return true;
+    }
+
     // read the permissions database
     $d = loadDB();
 
@@ -776,7 +797,7 @@ function getUsersByRole( $role_in ) {
 
   // list all users, secure function, returns nothing if user is not logged in or
   // role is not admin or if the $user_in is not the current user
-  function list_roles( $user_in ) {
+  function ac_list_roles( $user_in ) { // AC.php's list_roles(); see list_roles() below
     if (session_status() == PHP_SESSION_NONE) {
        session_start(); /// initialize session
     }
@@ -817,7 +838,7 @@ function getUsersByRole( $role_in ) {
 
   // list all users, secure function, returns nothing if user is not logged in or
   // role is not admin or user does not have this role
-  function list_permissions( $role_in ) {
+  function ac_list_permissions( $role_in ) { // AC.php's list_permissions(); see list_permissions() below
     global $_SESSION;
     if (!isset($_SESSION)) {
       session_start();
@@ -861,7 +882,7 @@ function getUsersByRole( $role_in ) {
 
   // list all users, secure function, returns nothing if user is not logged in or
   // role is not admin
-  function list_permissions_for_user( $user_in ) {
+  function ac_list_permissions_for_user( $user_in ) { // AC.php's; see list_permissions_for_user() below
     global $_SESSION;
 
     // read the permissions database
@@ -977,6 +998,52 @@ function getUsersByRole( $role_in ) {
       audit('sendEmail', 'Error while sending email.', "FAILURE");
       return false;
     }
+  }
+
+  // list_roles() of AC.php, plus the CLARA project roles of the current session when
+  // the current user's roles are asked for (not on the user administration page).
+  function list_roles( $user_in ) {
+    $roles = ac_list_roles($user_in);
+    if ($user_in === null || !is_array($roles) || !isset($_SESSION['logged'])
+        || $user_in !== $_SESSION['logged'] || clara_sso_admin_listing()) {
+      return $roles;
+    }
+    foreach (clara_sso_session_projects() as $project) {
+      if (!in_array($project, $roles, true)) {
+        $roles[] = $project;
+      }
+    }
+    return $roles;
+  }
+
+  // list_permissions() of AC.php; for a CLARA project role of the current session the
+  // permissions of the stored role of that name (if any) plus "Project<name>".
+  function list_permissions( $role_in ) {
+    $permissions = ac_list_permissions($role_in);
+    if ($role_in === null || clara_sso_admin_listing()
+        || !in_array($role_in, clara_sso_session_projects(), true)) {
+      return $permissions;
+    }
+    $out = is_array($permissions) ? $permissions : array();
+    if (!in_array("Project".$role_in, $out, true)) {
+      $out[] = "Project".$role_in;
+    }
+    return $out;
+  }
+
+  // list_permissions_for_user() of AC.php (which answers for the current user whatever
+  // it is given), plus the permissions of the CLARA project roles of the session.
+  function list_permissions_for_user( $user_in ) {
+    $permissions = ac_list_permissions_for_user($user_in);
+    if (!is_array($permissions) || clara_sso_admin_listing()) {
+      return $permissions;
+    }
+    foreach (clara_sso_project_permissions() as $perm) {
+      if (!in_array($perm, $permissions, true)) {
+        $permissions[] = $perm;
+      }
+    }
+    return $permissions;
   }
 
   // ------------------------------------------------------------------------------
@@ -1120,7 +1187,9 @@ function getUsersByRole( $role_in ) {
     ));
     $body = curl_exec($ch);
     $status = ($body === false) ? 0 : (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) {
+      curl_close($ch); // no effect since PHP 8.0, deprecated in 8.5
+    }
     $json = ($body === false) ? NULL : json_decode($body, true);
     return array($status, is_array($json) ? $json : NULL);
   }
@@ -1269,6 +1338,74 @@ function getUsersByRole( $role_in ) {
     }
   }
 
+  // The project names of a CLARA "user" object (/sso/token, /sso/check), or NULL when
+  // CLARA sent none (a CLARA before 2026-12-04). A project named "admin" is left out:
+  // its role would be FIONA's administrator role.
+  function clara_sso_project_list( $clara_user ) {
+    if (!is_array($clara_user) || !isset($clara_user['projects']) || !is_array($clara_user['projects'])) {
+      return NULL;
+    }
+    $out = array();
+    foreach ($clara_user['projects'] as $name) {
+      if (!is_string($name)) {
+        continue;
+      }
+      $name = trim($name);
+      if ($name == "" || strcasecmp($name, "admin") == 0 || in_array($name, $out, true)) {
+        continue;
+      }
+      $out[] = $name;
+    }
+    return $out;
+  }
+
+  // The CLARA project roles of this session: only for a user signed in through CLARA.
+  function clara_sso_session_projects() {
+    if (!clara_sso_enabled() || !isset($_SESSION['logged']) || !isset($_SESSION['clara_sso']['projects'])
+        || !is_array($_SESSION['clara_sso']['projects'])) {
+      return array();
+    }
+    return $_SESSION['clara_sso']['projects'];
+  }
+
+  // The permission names the CLARA project roles of this session give: "Project<name>"
+  // for each project, plus the permissions of a role of the same name in passwords.json.
+  function clara_sso_project_permissions() {
+    global $pw_file;
+    $projects = clara_sso_session_projects();
+    if ($projects === array()) {
+      return array();
+    }
+    $out = array();
+    foreach ($projects as $project) {
+      $out[] = "Project".$project;
+    }
+    $d = is_readable($pw_file) ? loadDB() : NULL;
+    if (!is_array($d) || !isset($d['roles']) || !isset($d['permissions'])) {
+      return $out;
+    }
+    foreach ($d['roles'] as $role) {
+      if (!isset($role['name']) || !in_array($role['name'], $projects, true) || !isset($role['permissions'])) {
+        continue;
+      }
+      foreach ($role['permissions'] as $perm_id) {
+        foreach ($d['permissions'] as $perm) {
+          if (isset($perm['id']) && $perm['id'] == $perm_id && !in_array($perm['name'], $out, true)) {
+            $out[] = $perm['name'];
+          }
+        }
+      }
+    }
+    return $out;
+  }
+
+  // True on the user administration page's endpoints, which list stored roles and
+  // permissions only.
+  function clara_sso_admin_listing() {
+    $script = isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : "";
+    return preg_match('#/php/(getRoles|getPermissions|getUser)\.php$#', $script) === 1;
+  }
+
   // Finishes a sign-in on CLARA's return (code and state). On success the FIONA session
   // holds "logged" and the grant, and the page to go on to is returned. On failure an
   // array( 'error' => reason, 'email' => address if known ) is returned.
@@ -1329,7 +1466,8 @@ function getUsersByRole( $role_in ) {
       'email' => $email,
       'user_id' => isset($answer['user']['id']) ? $answer['user']['id'] : "",
       'expires_at' => $expires_in > 0 ? time() + $expires_in : 0,
-      'checked_at' => time()
+      'checked_at' => time(),
+      'projects' => (array)clara_sso_project_list($answer['user'])
     );
     audit("login_clara", "user ".$name." (".$email.") signed in through CLARA", "SUCCESS");
     return $tx['return'];
@@ -1382,6 +1520,10 @@ function getUsersByRole( $role_in ) {
     }
     if (isset($_SESSION['logged']) && isset($answer['user'])) {
       clara_sso_sync_admin($_SESSION['logged'], $answer['user']);
+      $projects = clara_sso_project_list($answer['user']);
+      if ($projects !== NULL) {
+        $_SESSION['clara_sso']['projects'] = $projects;
+      }
     }
     return true;
   }

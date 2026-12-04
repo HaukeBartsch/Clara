@@ -55,19 +55,26 @@ var (
 
 // ssoUser is the identity a client receives: the username names the account
 // (REQ-AUTH-106), the address is null for an account without one, the id is stable,
-// the name is for display. is_admin is the account's CLARA administrator flag as it
-// stands at redemption or check, for the client to map onto a role of its own
-// (REQ-AUTH-094, DEV-AUTH-26); memberships and project roles are never sent.
+// the name is for display. is_admin is the account's CLARA administrator flag and
+// projects the names of the projects it is a member of, both as they stand at
+// redemption or check, for the client to map onto roles of its own (REQ-AUTH-094,
+// DEV-AUTH-26, DEV-AUTH-27). Project roles and permissions are never sent.
 type ssoUser struct {
-	ID          int64   `json:"id"`
-	Username    string  `json:"username"`
-	Email       *string `json:"email"`
-	DisplayName string  `json:"display_name"`
-	IsAdmin     bool    `json:"is_admin"`
+	ID          int64    `json:"id"`
+	Username    string   `json:"username"`
+	Email       *string  `json:"email"`
+	DisplayName string   `json:"display_name"`
+	IsAdmin     bool     `json:"is_admin"`
+	Projects    []string `json:"projects"`
 }
 
-func ssoUserOf(u *db.User) ssoUser {
-	return ssoUser{ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName, IsAdmin: u.IsAdmin}
+func (h *Handler) ssoUserFor(ctx context.Context, u *db.User) (ssoUser, error) {
+	projects, err := h.Store.ListProjectNamesByUser(ctx, u.ID)
+	if err != nil {
+		return ssoUser{}, err
+	}
+	return ssoUser{ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName,
+		IsAdmin: u.IsAdmin, Projects: projects}, nil
 }
 
 func sha256Hex(value string) string {
@@ -285,6 +292,12 @@ func (h *Handler) ssoToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Read before the code is spent, so a failed read leaves the code redeemable.
+	user, err := h.ssoUserFor(ctx, u)
+	if err != nil {
+		errInternal(w)
+		return
+	}
 	handle, handleHash, err := newSetupToken()
 	if err != nil {
 		errInternal(w)
@@ -311,7 +324,7 @@ func (h *Handler) ssoToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"grant":      handle,
 		"expires_in": secondsUntil(g.ExpiresAt, now),
-		"user":       ssoUserOf(u),
+		"user":       user,
 	})
 }
 
@@ -385,10 +398,15 @@ func (h *Handler) ssoCheck(w http.ResponseWriter, r *http.Request) {
 		inactive("session_revoked")
 		return
 	}
+	user, err := h.ssoUserFor(ctx, u)
+	if err != nil {
+		errInternal(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"active":     true,
 		"expires_in": secondsUntil(g.ExpiresAt, now),
-		"user":       ssoUserOf(u),
+		"user":       user,
 	})
 }
 

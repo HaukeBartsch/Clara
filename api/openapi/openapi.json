@@ -3040,9 +3040,9 @@
       },
       "SSOUser": {
         "type": "object",
-        "required": ["id", "username", "email", "display_name", "is_admin"],
-        "description": "The identity a registered client receives (REQ-AUTH-106: the username names the account; the address is `null` without one), with the account's CLARA administrator flag at that moment (REQ-AUTH-094, DEV-AUTH-26).",
-        "properties": { "id": { "type": "integer" }, "username": { "type": "string" }, "email": { "type": ["string", "null"], "format": "email" }, "display_name": { "type": "string" }, "is_admin": { "type": "boolean" } }
+        "required": ["id", "username", "email", "display_name", "is_admin", "projects"],
+        "description": "The identity a registered client receives (REQ-AUTH-106: the username names the account; the address is `null` without one), with the account's CLARA administrator flag and the names of its member projects at that moment (REQ-AUTH-094, DEV-AUTH-26, DEV-AUTH-27).",
+        "properties": { "id": { "type": "integer" }, "username": { "type": "string" }, "email": { "type": ["string", "null"], "format": "email" }, "display_name": { "type": "string" }, "is_admin": { "type": "boolean" }, "projects": { "type": "array", "items": { "type": "string" }, "description": "Names of the projects the account is a member of, in name order; `[]` for none. Membership only." } }
       },
       "SSOGrantResponse": {
         "type": "object",

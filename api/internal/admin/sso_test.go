@@ -452,3 +452,43 @@ func TestSSOAnswersIsAdmin(t *testing.T) {
 		t.Errorf("token answer for an administrator: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestSSOAnswersProjects: redemption and check carry the names of the projects the
+// account is a member of, read at that moment and in name order; an administrator's
+// view of every project is not membership (REQ-AUTH-094, REQ-API-183/184, DEV-AUTH-27).
+func TestSSOAnswersProjects(t *testing.T) {
+	e := ssoEnv(t)
+	u := e.mustUser("ola@example.org")
+	park := e.mustProject("NO-PARK")
+	alpha := e.mustProject("ALPHA")
+	e.mustProject("OTHER")
+
+	code := issueSSOCode(t, e, u)
+	rec := e.do("POST", "/api/v1/sso/token", ssoTokenBody(code, nil), nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"projects":[]`) {
+		t.Fatalf("token answer without memberships: %d %s, want \"projects\":[]", rec.Code, rec.Body.String())
+	}
+	var tok struct {
+		Grant string `json:"grant"`
+	}
+	e.decode(rec, &tok)
+
+	e.member(u.ID, park)
+	e.member(u.ID, alpha)
+	got := checkSSOGrant(t, e, tok.Grant)
+	if !got.Active || strings.Join(got.User.Projects, ",") != "ALPHA,NO-PARK" {
+		t.Errorf("check after two memberships = %+v, want projects ALPHA,NO-PARK", got)
+	}
+	e.exec(`DELETE FROM user_projects WHERE user_id = ? AND project_id = ?`, u.ID, alpha)
+	if got := checkSSOGrant(t, e, tok.Grant); strings.Join(got.User.Projects, ",") != "NO-PARK" {
+		t.Errorf("check after leaving ALPHA = %+v, want projects NO-PARK", got)
+	}
+
+	admin := e.mustUser("kari@example.org")
+	e.exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, admin.ID)
+	admin.IsAdmin = true
+	rec = e.do("POST", "/api/v1/sso/token", ssoTokenBody(issueSSOCode(t, e, admin), nil), nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"projects":[]`) {
+		t.Errorf("token answer for an administrator without memberships: %d %s", rec.Code, rec.Body.String())
+	}
+}
