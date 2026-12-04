@@ -64,6 +64,7 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.client_id')) ?></dt><dd class="col-sm-9"><?= View::e($provider['client_id']) ?></dd>
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.email_claim')) ?></dt><dd class="col-sm-9"><?= View::e($provider['email_attr']) ?></dd>
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.roles_claim')) ?></dt><dd class="col-sm-9"><?= View::e($provider['roles_attr'] !== '' ? $provider['roles_attr'] : $view->t('admin.auth.roles_claim.none')) ?></dd>
+                <dt class="col-sm-3"><?= View::e($view->t('admin.auth.admin_claim')) ?></dt><dd class="col-sm-9"><?= View::e(($provider['admin_attr'] ?? '') !== '' ? $provider['admin_attr'] . ' = ' . ($provider['admin_value'] ?? '') : $view->t('admin.auth.admin_claim.none')) ?></dd>
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.names')) ?></dt><dd class="col-sm-9"><?= View::e(implode(', ', $provider['names'])) ?></dd>
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.response_mode')) ?></dt><dd class="col-sm-9"><code><?= View::e($provider['response_mode']) ?></code> <span class="text-body-secondary">(<?= View::e($view->t('admin.auth.response_mode.' . ($provider['response_mode'] === 'form_post' ? 'form_post' : 'query'))) ?>)</span></dd>
                 <dt class="col-sm-3"><?= View::e($view->t('admin.auth.scopes')) ?></dt><dd class="col-sm-9"><code><?= View::e($provider['scopes']) ?></code></dd>
@@ -300,6 +301,22 @@ $oauth = ($report['kind'] ?? '') === 'oauth' ? $report : [];
             <p class="small"><?= View::e(is_string($preview['region'] ?? null)
                 ? $view->t('admin.auth.region_preview.result', ['region' => $regionLabel($preview['region'])])
                 : $view->t('admin.auth.region_preview.none')) ?></p>
+        <?php endif; ?>
+        <?php
+        // The administrator preview (§5.12, Authentication_Authorization_Design.md §2.11/§2.16):
+        // whether the claim arrived and what a sign-in would decide. Nothing was changed.
+        $adminPreview = is_array($oauth['admin_preview'] ?? null) ? $oauth['admin_preview'] : [];
+        ?>
+        <?php if ($adminPreview !== []): ?>
+            <h3 class="h6"><?= View::e($view->t('admin.auth.admin_preview')) ?></h3>
+            <p class="small mb-1"><?= View::e(empty($adminPreview['claim_present'])
+                ? $view->t('admin.auth.admin_preview.absent', ['claim' => (string) ($adminPreview['claim'] ?? '')])
+                : $view->t('admin.auth.admin_preview.claim', ['claim' => (string) ($adminPreview['claim'] ?? '')])) ?></p>
+            <p class="small"><?= View::e(match (true) {
+                empty($adminPreview['decided']) => $view->t('admin.auth.admin_preview.unknown'),
+                !empty($adminPreview['administrator']) => $view->t('admin.auth.admin_preview.yes'),
+                default => $view->t('admin.auth.admin_preview.no'),
+            } . ' ' . $view->t('admin.auth.admin_preview.note')) ?></p>
         <?php endif; ?>
     </section>
 <?php endif; ?>

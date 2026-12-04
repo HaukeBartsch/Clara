@@ -76,6 +76,8 @@ Per provider `N` (1…3):
 | `OAUTH2_N_NONCE_REQUIRED` | api | `0`\|`1` | `0` | — | `1` refuses an ID token without `nonce`; `0` means "not yet observed", not "satisfied" (REQ-CFG-035, REQ-AUTH-079) |
 | `OAUTH2_N_ID_TOKEN_ALG` | api | JWS algorithm | `RS256` | — | the pinned signing algorithm; any value outside the asymmetric RS/PS/ES/EdDSA set — including `none` and the HMAC family — is a startup error (REQ-CFG-035, REQ-AUTH-077) |
 | `OAUTH2_N_ROLES_ATTR` | api (web: display only) | claim name | empty | — | the claim carrying the provider's role values for the preferred-region default, read from the verified ID token, else from userinfo; empty = the provider's roles are not read (REQ-CFG-037, REQ-AUTH-088, `Authentication_Authorization_Design.md` §2.12) |
+| `OAUTH2_N_ADMIN_ATTR` | api (web: display, configuration check) | claim name | empty | with `OAUTH2_N_ADMIN_VALUE` | the claim whose value decides `is_admin` at every sign-in through the provider, read from the verified ID token, else from userinfo; empty = the Control Panel decides (REQ-CFG-045, REQ-AUTH-111, `Authentication_Authorization_Design.md` §2.16) |
+| `OAUTH2_N_ADMIN_VALUE` | api (web: display, configuration check) | string | empty | with `OAUTH2_N_ADMIN_ATTR` | the claim value that makes the account an administrator, compared exactly after trimming, for example `FionaAdmin` (REQ-CFG-045) |
 | `OAUTH2_N_POST_LOGOUT_REDIRECT_URI` | api (web: display only) | absolute URL | — | if `OIDC_SINGLE_SIGN_OUT=1` | the address of CLARA's `GET /auth/logged-out` (normally `WEB_PUBLIC_URL + /auth/logged-out`), registered at the provider character for character; `https`, except `http` under `APP_ENV=development`; no fragment. Sent as `post_logout_redirect_uri` by Sequence L1 (REQ-CFG-036, REQ-AUTH-097, REQ-API-189) |
 | `OAUTH2_N_BACKCHANNEL_LOGOUT_PATH` | web | path | — | if `OIDC_SINGLE_SIGN_OUT=1` | where the provider POSTs its logout token: `/auth/backchannel-logout/` plus one segment of letters, digits, `-` or `_` (for example `/auth/backchannel-logout/ping`), distinct per provider. The provider is registered with `WEB_PUBLIC_URL` + this path (REQ-CFG-036, REQ-AUTH-098) |
 | `OAUTH2_N_RESPONSE_MODE` | both | `query`\|`form_post` | `query` | — | how the provider returns the authorization response (REQ-CFG-041). `form_post`: the API adds `response_mode=form_post` to the authorization request and refuses the start (`response_mode_unsupported`) when discovery does not list it; PHP opens `POST /auth/callback`, which hands the response to `GET /auth/callback` through a single-use handle (`Authentication_Authorization_Design.md` §2.1 step 3a). `GET /auth/callback` takes query responses either way |
@@ -210,6 +212,7 @@ Per client `N` (1…3); a client exists when its `ID` is set.
 | `UI_THEME` ∈ {`bootstrap`, `darkly`, `yeti`} (default `bootstrap`) | required | required (GD-26, REQ-CFG-031) |
 | `MONITORING_PERIOD_MINUTES` is an integer ≥ 1 and ≤ 1440 (default `10`) | required | required (REQ-CFG-034) |
 | `OAUTH2_N_ROLES_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-037) |
+| **api**: `OAUTH2_N_ADMIN_ATTR` and `OAUTH2_N_ADMIN_VALUE` are both set or both empty; `OAUTH2_N_ADMIN_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-045) |
 | **api**: every `OAUTH2_N_USERNAME_ATTR`, when set, is one claim name — no whitespace, no comma; `OAUTH2_N_LINK_BY_USERNAME` ∈ {`0`,`1`} (default `0`), and `1` only with `OAUTH2_N_USERNAME_ATTR` set | required | required (REQ-CFG-044) |
 | `OIDC_SINGLE_SIGN_OUT` ∈ {`0`,`1`} (default `0`), checked by both components | required | required (REQ-CFG-036) |
 | every `OAUTH2_N_RESPONSE_MODE` ∈ {`query`,`form_post`} (default `query`), checked by both components | required | required (REQ-CFG-041) |
@@ -281,6 +284,9 @@ OAUTH2_1_NAMES=Hospital 1
 #OAUTH2_JWKS_TTL=3600
 # claim with the provider's role values; mapped to a preferred region in the Control Panel (REQ-CFG-037) — empty = not read
 #OAUTH2_1_ROLES_ATTR=
+# claim and value that decide is_admin at every sign-in through this provider (REQ-CFG-045) — both empty = the Control Panel decides
+#OAUTH2_1_ADMIN_ATTR=
+#OAUTH2_1_ADMIN_VALUE=
 # single sign-out with the provider (REQ-CFG-036) — off by default; with 1 both lines below are required per provider
 #OIDC_SINGLE_SIGN_OUT=0
 #OAUTH2_1_POST_LOGOUT_REDIRECT_URI=http://localhost:8000/auth/logged-out

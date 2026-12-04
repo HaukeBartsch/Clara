@@ -344,6 +344,45 @@ describe('Authentication Test — region preview (§5.12)', function (): void {
     });
 });
 
+describe('Authentication Test — administrator preview (§5.12, REQ-AUTH-111)', function (): void {
+    $config = static fn (): \Clara\Config => test_config([
+        'OAUTH2_1_ISSUER' => 'https://idp.example.org/idp',
+        'OAUTH2_1_CLIENT_ID' => 'clara',
+        'OAUTH2_1_CLIENT_SECRET' => 'secret',
+        'OAUTH2_1_ADMIN_ATTR' => 'sectrarolle',
+        'OAUTH2_1_ADMIN_VALUE' => 'FionaAdmin',
+    ]);
+
+    it('lists the configured claim and says what a sign-in would decide', function () use ($config): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        Session::setAuthTestReport(['kind' => 'oauth', 'ok' => true, 'admin_preview' => [
+            'claim' => 'sectrarolle', 'claim_present' => true, 'decided' => true, 'administrator' => true,
+        ]]);
+
+        $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config())
+            ->dispatch()->body();
+
+        assert_contains('sectrarolle = FionaAdmin', $body);
+        assert_contains('Administrator claim &quot;sectrarolle&quot; was released.', $body);
+        assert_contains('A sign-in would make this account an administrator.', $body);
+    });
+
+    it('says when the claim was absent or could not be read', function () use ($config): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        Session::setAuthTestReport(['kind' => 'oauth', 'ok' => true, 'admin_preview' => [
+            'claim' => 'sectrarolle', 'claim_present' => false, 'decided' => false, 'administrator' => false,
+        ]]);
+
+        $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'auth']), $config())
+            ->dispatch()->body();
+
+        assert_contains('did not release the administrator claim &quot;sectrarolle&quot;', $body);
+        assert_contains('leave the administrator flag unchanged', $body);
+    });
+});
+
 describe('Control Panel — Users region column (§5.1, REQ-UI-079)', function (): void {
     it('shows the effective region and where it came from', function (): void {
         sign_in(['is_admin' => 1]);

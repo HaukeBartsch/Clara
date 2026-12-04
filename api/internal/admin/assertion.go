@@ -84,6 +84,17 @@ type verifiedAssertion struct {
 	RolesPresent   bool
 	RolesTooLong   int
 	RolesOverLimit int
+
+	// The administrator claim's outcome (REQ-AUTH-111, §2.16), read from the claim
+	// OAUTH2_N_ADMIN_ATTR names. AdminConfigured is false for a provider without the
+	// setting; AdminDecided is false when the claim was not in the ID token and userinfo
+	// could not be reached (transport failure, 5xx), and the stored flag then stays. Admin is whether a
+	// value equals OAUTH2_N_ADMIN_VALUE. The claim's values stay out of auditDetails
+	// like the role values (REQ-AUTH-084).
+	AdminConfigured   bool
+	AdminDecided      bool
+	AdminClaimPresent bool
+	Admin             bool
 }
 
 // assertionFailure is a refusal from Sequence J: the reason goes to the audit trail,
@@ -619,6 +630,11 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 	// once its subject has been checked against the verified token.
 	var uiClaims map[string]json.RawMessage
 	uiFetched := false
+	// uiUnavailable records that userinfo could not be reached — a transport failure or a
+	// 5xx — for the claims that never refuse a sign-in. Only the administrator claim cares
+	// (§2.16): an outage leaves the flag as it is, while a userinfo that answered without
+	// the claim, or with nothing usable, means the claim is absent.
+	uiUnavailable := false
 	fetchUserinfo := func() *assertionFailure {
 		if uiFetched || accessToken == "" {
 			return nil
@@ -649,6 +665,25 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 			// report (REQ-AUTH-085) tells an administrator to fix.
 		}
 		return nil
+	}
+	// optionalUserinfo is the read of the claims that never refuse a sign-in — the roles
+	// claim (§2.12) and the administrator claim (§2.16). A failure is logged with its
+	// status alone and leaves uiClaims empty; at most one request is made per assertion.
+	optionalUserinfo := func() {
+		if uiFetched || accessToken == "" {
+			return
+		}
+		uiFetched = true
+		fetched, status, outcome := h.userInfo(ctx, runtime.userinfo, accessToken)
+		switch {
+		case outcome != userInfoOK:
+			uiUnavailable = outcome == userInfoUnavailable
+			slog.Warn("optional claims: userinfo not read", "issuer", provider.Issuer, "status", status)
+		case !userInfoSubjectMatches(fetched, idToken.Issuer, idToken.Subject):
+			slog.Warn("optional claims: userinfo names another subject; ignored", "issuer", provider.Issuer)
+		default:
+			uiClaims = fetched
+		}
 	}
 	if email == "" {
 		if f := fetchUserinfo(); f != nil {
@@ -751,18 +786,8 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 	// claim is "no region information", and the login proceeds without it.
 	if provider.RolesAttr != "" {
 		raw, present := claims[provider.RolesAttr]
-		if !present && accessToken != "" {
-			if !uiFetched {
-				fetched, status, outcome := h.userInfo(ctx, runtime.userinfo, accessToken)
-				switch {
-				case outcome != userInfoOK:
-					slog.Warn("roles claim: userinfo not read", "issuer", provider.Issuer, "status", status)
-				case !userInfoSubjectMatches(fetched, idToken.Issuer, idToken.Subject):
-					slog.Warn("roles claim: userinfo names another subject; roles ignored", "issuer", provider.Issuer)
-				default:
-					uiClaims = fetched
-				}
-			}
+		if !present {
+			optionalUserinfo()
 			raw, present = uiClaims[provider.RolesAttr]
 		}
 		if present {
@@ -771,7 +796,45 @@ func (h *Handler) verifyAssertion(ctx context.Context, issuer, rawAssertion, exp
 		}
 	}
 
+	// The administrator claim (REQ-AUTH-111, §2.16): read like the roles claim, and like it
+	// never a refusal. Absent means "not an administrator" — the provider is authoritative —
+	// except when the only place it could have been, userinfo, could not be reached.
+	if provider.AdminAttr != "" {
+		found.AdminConfigured = true
+		raw, present := claims[provider.AdminAttr]
+		if !present {
+			optionalUserinfo()
+			raw, present = uiClaims[provider.AdminAttr]
+		}
+		found.AdminClaimPresent = present
+		found.AdminDecided = present || !uiUnavailable
+		found.Admin = present && claimCarries(raw, provider.AdminValue)
+	}
+
 	return found, nil
+}
+
+// claimCarries reports whether a claim — a JSON string, or an array whose string
+// elements are considered — has a value equal to want after trimming (REQ-AUTH-111).
+// Any other type carries nothing.
+func claimCarries(raw json.RawMessage, want string) bool {
+	if want == "" {
+		return false
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return strings.TrimSpace(one) == want
+	}
+	var many []any
+	if json.Unmarshal(raw, &many) != nil {
+		return false
+	}
+	for _, item := range many {
+		if s, ok := item.(string); ok && strings.TrimSpace(s) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // displayNameOf reads a person's name from one claim set: `name`, else `given_name`

@@ -182,6 +182,8 @@ final class ControlPanelController extends Controller
                 : $base . '/auth/callback',
             'email_attr' => $provider['email_attr'],
             'roles_attr' => $provider['roles_attr'],
+            'admin_attr' => $provider['admin_attr'],
+            'admin_value' => $provider['admin_value'],
             'names' => $provider['names'],
             'response_mode' => $provider['response_mode'],
             'scopes' => $provider['scopes'],

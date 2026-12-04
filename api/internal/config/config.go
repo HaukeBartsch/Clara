@@ -72,6 +72,14 @@ type OAuth2Provider struct {
 	// Only meaningful with UsernameAttr; the configuration check reports it as hardening.
 	LinkByUsername bool
 
+	// AdminAttr and AdminValue let the provider decide the account's administrator flag
+	// (OAUTH2_N_ADMIN_ATTR / OAUTH2_N_ADMIN_VALUE, REQ-CFG-045, REQ-AUTH-111): every sign-in
+	// through it sets is_admin to whether the AdminAttr claim carries AdminValue. Both
+	// empty — the default — leave administration to the Control Panel; startup refuses one
+	// without the other.
+	AdminAttr  string
+	AdminValue string
+
 	// PostLogoutRedirectURI is CLARA's GET /auth/logged-out as registered at the provider
 	// (OAUTH2_N_POST_LOGOUT_REDIRECT_URI, REQ-CFG-036): sent as post_logout_redirect_uri when
 	// Sequence L1 sends the browser to the provider's end_session_endpoint (REQ-AUTH-097).
@@ -552,6 +560,23 @@ func Load() (*Config, error) {
 			fail("OAUTH2_%d_LINK_BY_USERNAME: %q (want 0 or 1 — REQ-CFG-044)", n, raw)
 		}
 
+		// The administrator claim (REQ-CFG-045): a claim name and the value that grants
+		// administration, both or neither. Half a setting would either grant nothing while
+		// looking configured or match a value nobody chose.
+		p.AdminAttr = strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_ADMIN_ATTR", n)))
+		p.AdminValue = strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_ADMIN_VALUE", n)))
+		switch {
+		case strings.ContainsAny(p.AdminAttr, " \t,"):
+			fail("OAUTH2_%d_ADMIN_ATTR: %q is not a single claim name (REQ-CFG-045)", n, p.AdminAttr)
+			p.AdminAttr, p.AdminValue = "", ""
+		case p.AdminAttr != "" && p.AdminValue == "":
+			fail("OAUTH2_%d_ADMIN_ATTR needs OAUTH2_%d_ADMIN_VALUE — the value that makes an account an administrator (REQ-CFG-045)", n, n)
+			p.AdminAttr = ""
+		case p.AdminAttr == "" && p.AdminValue != "":
+			fail("OAUTH2_%d_ADMIN_VALUE needs OAUTH2_%d_ADMIN_ATTR — the claim to look for it in (REQ-CFG-045)", n, n)
+			p.AdminValue = ""
+		}
+
 		p.PostLogoutRedirectURI = strings.TrimSpace(get(fmt.Sprintf("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI", n)))
 		if p.PostLogoutRedirectURI != "" && !validClientURI(p.PostLogoutRedirectURI, production) {
 			fail("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI: %q (want an absolute https URL without a fragment; http only when APP_ENV=development — REQ-CFG-036)",
@@ -955,6 +980,8 @@ func (c *Config) Dump() []string {
 			fmt.Sprintf("OAUTH2_%d_ROLES_ATTR=%s (preferred-region roles, REQ-CFG-037)", p.N, none(p.RolesAttr)),
 			fmt.Sprintf("OAUTH2_%d_USERNAME_ATTR=%s (empty = derived from the address, REQ-CFG-044)", p.N, none(p.UsernameAttr)),
 			fmt.Sprintf("OAUTH2_%d_LINK_BY_USERNAME=%s (REQ-CFG-044)", p.N, boolStr(p.LinkByUsername)),
+			fmt.Sprintf("OAUTH2_%d_ADMIN_ATTR=%s (empty = the Control Panel decides is_admin, REQ-CFG-045)", p.N, none(p.AdminAttr)),
+			fmt.Sprintf("OAUTH2_%d_ADMIN_VALUE=%s (REQ-CFG-045)", p.N, none(p.AdminValue)),
 			fmt.Sprintf("OAUTH2_%d_POST_LOGOUT_REDIRECT_URI=%s (REQ-CFG-036)", p.N, none(p.PostLogoutRedirectURI)),
 			fmt.Sprintf("OAUTH2_%d_RESPONSE_MODE=%s (REQ-CFG-041)", p.N, p.ResponseMode),
 			fmt.Sprintf("OAUTH2_%d_SCOPES=%s (REQ-CFG-039)", p.N, strings.Join(p.Scopes, " ")),

@@ -138,7 +138,7 @@ final class Config
      * only the provider metadata needed to route the callback and render the Control
      * Panel; it does not load or retain the client secret.
      *
-     * @var list<array{index: int, issuer: string, client_id: string, redirect_uri: string, email_attr: string, roles_attr: string, min_acr: list<string>, names: list<string>, post_logout_redirect_uri: string, backchannel_logout_path: string, response_mode: string, scopes: string, discovery_url: string}>
+     * @var list<array{index: int, issuer: string, client_id: string, redirect_uri: string, email_attr: string, roles_attr: string, username_attr: string, link_by_username: bool, admin_attr: string, admin_value: string, min_acr: list<string>, names: list<string>, post_logout_redirect_uri: string, backchannel_logout_path: string, response_mode: string, scopes: string, discovery_url: string}>
      */
     public array $oauthProviders = [];
 
@@ -556,6 +556,10 @@ final class Config
                     // (REQ-CFG-044); the configuration check reports linking as hardening.
                     'username_attr' => trim($get("OAUTH2_{$n}_USERNAME_ATTR")),
                     'link_by_username' => trim($get("OAUTH2_{$n}_LINK_BY_USERNAME")) === '1',
+                    // Display only: the Go API reads the administrator claim and sets is_admin
+                    // at sign-in (REQ-CFG-045, REQ-AUTH-111); the configuration check names it.
+                    'admin_attr' => trim($get("OAUTH2_{$n}_ADMIN_ATTR")),
+                    'admin_value' => trim($get("OAUTH2_{$n}_ADMIN_VALUE")),
                     // Display only, for an administrator's two-factor page (REQ-UI-085): the
                     // Go API applies the assurance gate (REQ-AUTH-081). Split and trimmed the
                     // way the API reads it, so the page names the values the API enforces.
@@ -852,6 +856,8 @@ final class Config
             $keys[] = "OAUTH2_{$n}_ROLES_ATTR";
             $keys[] = "OAUTH2_{$n}_USERNAME_ATTR";
             $keys[] = "OAUTH2_{$n}_LINK_BY_USERNAME";
+            $keys[] = "OAUTH2_{$n}_ADMIN_ATTR";
+            $keys[] = "OAUTH2_{$n}_ADMIN_VALUE";
             $keys[] = "OAUTH2_{$n}_MIN_ACR";
             $keys[] = "OAUTH2_{$n}_NAMES";
             $keys[] = "OAUTH2_{$n}_POST_LOGOUT_REDIRECT_URI";

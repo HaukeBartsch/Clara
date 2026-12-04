@@ -324,6 +324,18 @@ final class ConfigCheck
             $checks[] = $linking === []
                 ? self::result('web.oidc_username_link', self::OK, 'off', [], '§14')
                 : self::result('web.oidc_username_link', $harden, 'on', ['list' => implode(', ', $linking)], '§14');
+            // Which providers decide administrator status (REQ-CFG-045, REQ-AUTH-111): a fact an
+            // administrator must know, because the Users section's flag yields to it at sign-in.
+            $admins = [];
+            foreach ($config->oauthProviders as $provider) {
+                if (($provider['admin_attr'] ?? '') !== '') {
+                    $admins[] = 'OAUTH2_' . $provider['index'] . '_ADMIN_ATTR=' . $provider['admin_attr']
+                        . ' (' . ($provider['admin_value'] ?? '') . ')';
+                }
+            }
+            $checks[] = $admins === []
+                ? self::result('web.oidc_admin', self::INFO, 'unset', [], '§14')
+                : self::result('web.oidc_admin', self::INFO, 'set', ['list' => implode(', ', $admins)], '§14');
             // Single sign-out (REQ-CFG-036, REQ-AUTH-083): off, the check says plainly what that
             // leaves alive; on, it names the back-channel addresses the proxy must open to the
             // providers only (INSTALL.md §11). Startup already refused a half-configured switch.

@@ -268,6 +268,23 @@ describe('ConfigCheck rating (INSTALL.md)', function (): void {
         assert_same('OAUTH2_1_LINK_BY_USERNAME=1', $on['params']['list']);
     });
 
+    it('names the providers whose administrator claim decides is_admin (REQ-CFG-045)', function (): void {
+        $base = [
+            'OAUTH2_1_ISSUER' => 'https://idp.example.org',
+            'OAUTH2_1_CLIENT_ID' => 'clara',
+            'OAUTH2_1_CLIENT_SECRET' => 'secret',
+        ];
+        $off = check_find(check_evaluate(check_production_config($base)), 'web.oidc_admin');
+        assert_same(ConfigCheck::INFO, $off['status']);
+        assert_same('admin.check.web.oidc_admin.unset', $off['messageKey']);
+
+        $on = check_find(check_evaluate(check_production_config($base + [
+            'OAUTH2_1_ADMIN_ATTR' => 'sectrarolle', 'OAUTH2_1_ADMIN_VALUE' => 'FionaAdmin',
+        ])), 'web.oidc_admin');
+        assert_same(ConfigCheck::INFO, $on['status']);
+        assert_same('OAUTH2_1_ADMIN_ATTR=sectrarolle (FionaAdmin)', $on['params']['list']);
+    });
+
     it('rates the web files: .env mode and placeholders, session directory, writable code', function (): void {
         $statuses = check_statuses(check_evaluate(null, [
             'https' => false,

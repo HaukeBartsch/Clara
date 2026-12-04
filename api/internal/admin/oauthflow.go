@@ -279,7 +279,7 @@ func (h *Handler) oauthTest(w http.ResponseWriter, r *http.Request) {
 	// made a split claim release invisible (REQ-AUTH-078, REQ-AUTH-085).
 	if claims, status, _ := h.userInfo(r.Context(), runtime.userinfo, token.AccessToken); status > 0 {
 		report["userinfo_status"] = status
-		report["userinfo_claims"] = safeDiagnosticClaims(claims, provider.RolesAttr, provider.UsernameAttr)
+		report["userinfo_claims"] = safeDiagnosticClaims(claims, provider.RolesAttr, provider.UsernameAttr, provider.AdminAttr)
 	}
 
 	assertion, failure := h.verifyAssertion(r.Context(), provider.Issuer, idTokenOf(token), body.Nonce, token.AccessToken)
@@ -300,6 +300,14 @@ func (h *Handler) oauthTest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		report["region_preview"] = preview
+	}
+	// The administrator preview (§2.11, §2.16): whether the claim arrived and what a sign-in
+	// would decide. It changes no account; the claim's values are in the bounded listing only.
+	if provider.AdminAttr != "" {
+		report["admin_preview"] = map[string]any{
+			"claim": provider.AdminAttr, "claim_present": assertion.AdminClaimPresent,
+			"decided": assertion.AdminDecided, "administrator": assertion.Admin,
+		}
 	}
 	writeJSON(w, http.StatusOK, report)
 }

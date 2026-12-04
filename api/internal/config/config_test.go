@@ -770,6 +770,62 @@ func TestLoadUsernameAttr(t *testing.T) {
 	}
 }
 
+// TestLoadAdminAttr covers REQ-CFG-045: OAUTH2_N_ADMIN_ATTR is one claim name, and it and
+// OAUTH2_N_ADMIN_VALUE are set together or not at all.
+func TestLoadAdminAttr(t *testing.T) {
+	setup := func(t *testing.T) {
+		clearAuthEnv(t)
+		unsetEnv(t, "OAUTH2_1_ADMIN_ATTR")
+		unsetEnv(t, "OAUTH2_1_ADMIN_VALUE")
+		t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.org")
+		t.Setenv("OAUTH2_1_ISSUER", "https://idp.example.org")
+		t.Setenv("OAUTH2_1_CLIENT_ID", "csms")
+		t.Setenv("OAUTH2_1_CLIENT_SECRET", "s3cret")
+	}
+	t.Run("default", func(t *testing.T) {
+		setup(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if p := cfg.OAuth2[0]; p.AdminAttr != "" || p.AdminValue != "" {
+			t.Errorf("AdminAttr = %q, AdminValue = %q; want both empty", p.AdminAttr, p.AdminValue)
+		}
+	})
+	t.Run("set", func(t *testing.T) {
+		setup(t)
+		t.Setenv("OAUTH2_1_ADMIN_ATTR", " sectrarolle ")
+		t.Setenv("OAUTH2_1_ADMIN_VALUE", " FionaAdmin ")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if p := cfg.OAuth2[0]; p.AdminAttr != "sectrarolle" || p.AdminValue != "FionaAdmin" {
+			t.Errorf("AdminAttr = %q, AdminValue = %q; want sectrarolle, FionaAdmin", p.AdminAttr, p.AdminValue)
+		}
+	})
+	reject := map[string][2]string{
+		"list":       {"sectrarolle,hf", "FionaAdmin"},
+		"space":      {"sectra rolle", "FionaAdmin"},
+		"attr only":  {"sectrarolle", ""},
+		"value only": {"", "FionaAdmin"},
+	}
+	for name, c := range reject {
+		t.Run("reject "+name, func(t *testing.T) {
+			setup(t)
+			if c[0] != "" {
+				t.Setenv("OAUTH2_1_ADMIN_ATTR", c[0])
+			}
+			if c[1] != "" {
+				t.Setenv("OAUTH2_1_ADMIN_VALUE", c[1])
+			}
+			if _, err := Load(); err == nil {
+				t.Errorf("Load() succeeded for ADMIN_ATTR=%q ADMIN_VALUE=%q, want rejection (REQ-CFG-045)", c[0], c[1])
+			}
+		})
+	}
+}
+
 // TestLoadSingleSignOut covers REQ-CFG-036 on the API's half: the switch is 0 or 1 and
 // nothing else; with 1, every provider names the post-logout address it registered and
 // keeps `sub` as its subject claim. Each refusal names the variable to fix.
