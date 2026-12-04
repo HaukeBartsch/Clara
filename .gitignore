@@ -1,5 +1,6 @@
 # macOS AppleDouble metadata
 ._*
+*.DS_Store
 
 # secrets — never committed (REQ-CFG-001)
 .env
