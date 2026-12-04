@@ -55,16 +55,19 @@ var (
 
 // ssoUser is the identity a client receives: the username names the account
 // (REQ-AUTH-106), the address is null for an account without one, the id is stable,
-// the name is for display.
+// the name is for display. is_admin is the account's CLARA administrator flag as it
+// stands at redemption or check, for the client to map onto a role of its own
+// (REQ-AUTH-094, DEV-AUTH-26); memberships and project roles are never sent.
 type ssoUser struct {
 	ID          int64   `json:"id"`
 	Username    string  `json:"username"`
 	Email       *string `json:"email"`
 	DisplayName string  `json:"display_name"`
+	IsAdmin     bool    `json:"is_admin"`
 }
 
 func ssoUserOf(u *db.User) ssoUser {
-	return ssoUser{ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName}
+	return ssoUser{ID: u.ID, Username: u.Username, Email: optionalEmail(u.Email), DisplayName: u.DisplayName, IsAdmin: u.IsAdmin}
 }
 
 func sha256Hex(value string) string {

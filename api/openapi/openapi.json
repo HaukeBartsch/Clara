@@ -3040,9 +3040,9 @@
       },
       "SSOUser": {
         "type": "object",
-        "required": ["id", "username", "email", "display_name"],
-        "description": "The identity a registered client receives (REQ-AUTH-106: the username names the account; the address is `null` without one).",
-        "properties": { "id": { "type": "integer" }, "username": { "type": "string" }, "email": { "type": ["string", "null"], "format": "email" }, "display_name": { "type": "string" } }
+        "required": ["id", "username", "email", "display_name", "is_admin"],
+        "description": "The identity a registered client receives (REQ-AUTH-106: the username names the account; the address is `null` without one), with the account's CLARA administrator flag at that moment (REQ-AUTH-094, DEV-AUTH-26).",
+        "properties": { "id": { "type": "integer" }, "username": { "type": "string" }, "email": { "type": ["string", "null"], "format": "email" }, "display_name": { "type": "string" }, "is_admin": { "type": "boolean" } }
       },
       "SSOGrantResponse": {
         "type": "object",

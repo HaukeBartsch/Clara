@@ -38,8 +38,16 @@
  #      "source":         "PingFed",                    CLARA source name to sign in with;
  #                                                      empty: CLARA shows its own choice
  #      "check_interval": 60,                           seconds between grant checks
- #      "verify_tls":     1                             0 only for a test certificate
+ #      "verify_tls":     1,                            0 only for a test certificate
+ #      "create_accounts": 1                            a CLARA user without a FIONA account
+ #                                                      gets one, without roles (default 1;
+ #                                                      0: refused with a message instead)
  #   } }
+ # CLARA administrators: when CLARA's answer carries "is_admin" (CLARA since 2026-12-04,
+ # DEV-AUTH-26), FIONA's role "admin" is given or taken to match, at every sign-in
+ # through CLARA and every grant check. CLARA decides: an "admin" role set by hand is
+ # removed too when CLARA says the user is not an administrator. The role "admin" must
+ # exist in passwords.json (it is not created); its permissions are not changed.
  # In CLARA's .env set SSO_CLIENT_n_LOGOUT_URI to redirect_uri + "?signed_out=1".
  #
 
@@ -995,6 +1003,7 @@ function getUsersByRole( $role_in ) {
     $c['source'] = isset($c['source']) ? trim((string)$c['source']) : "";
     $c['check_interval'] = isset($c['check_interval']) ? max(10, (int)$c['check_interval']) : 60;
     $c['verify_tls'] = isset($c['verify_tls']) ? (bool)$c['verify_tls'] : true;
+    $c['create_accounts'] = isset($c['create_accounts']) ? (bool)$c['create_accounts'] : true;
     return $c;
   }
 
@@ -1117,23 +1126,147 @@ function getUsersByRole( $role_in ) {
   }
 
   // The FIONA account for a CLARA user: the passwords.json entry whose email (or name)
-  // equals the CLARA address, ignoring case. FALSE when there is none.
-  function clara_sso_fiona_user( $email ) {
-    $d = loadDB();
-    if (!is_array($d) || !isset($d['users']) || $email == "") {
+  // equals the CLARA address, ignoring case. Only for a CLARA account without an address
+  // (CLARA sends "email": null, e.g. when the identity provider sends no e-mail claim) the
+  // CLARA username is looked up the same way instead. FALSE when there is none.
+  function clara_sso_fiona_user( $email, $username = "" ) {
+    $d = is_readable($GLOBALS['pw_file']) ? loadDB() : NULL;
+    if (!is_array($d) || !isset($d['users'])) {
+      return FALSE;
+    }
+    $id = ($email != "") ? $email : $username;
+    if ($id == "") {
       return FALSE;
     }
     foreach ($d['users'] as $user) {
-      if (isset($user['email']) && strcasecmp($user['email'], $email) == 0) {
+      if (isset($user['email']) && strcasecmp($user['email'], $id) == 0) {
         return $user['name'];
       }
     }
     foreach ($d['users'] as $user) {
-      if (isset($user['name']) && strcasecmp($user['name'], $email) == 0) {
+      if (isset($user['name']) && strcasecmp($user['name'], $id) == 0) {
         return $user['name'];
       }
     }
     return FALSE;
+  }
+
+  // Creates the FIONA account for a CLARA user who has none ("create_accounts"): no roles,
+  // so no permissions; a random password nobody knows (FIONA's password login stays closed
+  // until an administrator sets one). The name is the CLARA username, or the address when
+  // that name is taken or empty. Returns the new name, or FALSE when passwords.json could
+  // not be written.
+  function clara_sso_create_user( $email, $username, $display_name ) {
+    global $pw_file;
+    if (!is_readable($pw_file) || !is_writable($pw_file) || !is_writable(dirname($pw_file))) {
+      return FALSE;
+    }
+    $d = loadDB();
+    if (!is_array($d) || !isset($d['users']) || !is_array($d['users'])) {
+      return FALSE;
+    }
+    $existing = clara_sso_fiona_user($email, $username); // created in a parallel request?
+    if ($existing !== FALSE) {
+      return $existing;
+    }
+    $taken = function ($n) use ($d) {
+      foreach ($d['users'] as $user) {
+        if ((isset($user['name']) && strcasecmp($user['name'], $n) == 0)
+            || (isset($user['email']) && strcasecmp($user['email'], $n) == 0)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    $name = $username;
+    if ($name == "" || $taken($name)) {
+      $name = $email;
+    }
+    if ($name == "" || $taken($name)) {
+      return FALSE;
+    }
+    $highestID = 0;
+    foreach ($d['users'] as $user) {
+      if (isset($user['id']) && (int)$user['id'] > $highestID) {
+        $highestID = (int)$user['id'];
+      }
+    }
+    $d['users'][] = array(
+      "id" => $highestID + 1,
+      "name" => $name,
+      "email" => $email,
+      "fullname" => $display_name,
+      "organization" => "",
+      "password" => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT),
+      "roles" => array(),
+      "createdBy" => "CLARA sign-in",
+      "created" => date(DATE_RFC2822)
+    );
+    $d['users'] = array_values($d['users']);
+    saveDB($d);
+    if (clara_sso_fiona_user($email, $username) !== $name) {
+      return FALSE; // not written (saveDB reports nothing)
+    }
+    audit("login_clara", "created FIONA account ".$name." (".($email != "" ? $email : "no e-mail address").") without roles for a CLARA sign-in", "INFO");
+    return $name;
+  }
+
+  // Gives or takes FIONA's role "admin" so that it matches CLARA's administrator flag
+  // ($clara_user is the "user" object of /sso/token or /sso/check). Nothing happens when
+  // CLARA sends no boolean "is_admin" (a CLARA before 2026-12-04).
+  function clara_sso_sync_admin( $name, $clara_user ) {
+    global $pw_file;
+    if (!is_array($clara_user) || !array_key_exists('is_admin', $clara_user) || !is_bool($clara_user['is_admin'])) {
+      return;
+    }
+    $want = $clara_user['is_admin'];
+    if (!is_readable($pw_file)) {
+      return;
+    }
+    $d = loadDB();
+    if (!is_array($d) || !isset($d['users']) || !isset($d['roles'])) {
+      return;
+    }
+    $role_id = NULL;
+    foreach ($d['roles'] as $role) {
+      if (isset($role['name']) && $role['name'] === "admin") {
+        $role_id = $role['id'];
+      }
+    }
+    if ($role_id === NULL) {
+      if ($want) {
+        audit("login_clara", "CLARA administrator ".$name.": FIONA has no role \"admin\", nothing given", "FAILED");
+      }
+      return;
+    }
+    foreach ($d['users'] as $key => $user) {
+      if (!isset($user['name']) || $user['name'] !== $name) {
+        continue;
+      }
+      $roles = (isset($user['roles']) && is_array($user['roles'])) ? $user['roles'] : array();
+      $has = false;
+      foreach ($roles as $r) {
+        if ((string)$r === (string)$role_id) {
+          $has = true;
+        }
+      }
+      if ($has === $want) {
+        return; // nothing to change, nothing written
+      }
+      if (!is_writable($pw_file) || !is_writable(dirname($pw_file))) {
+        audit("login_clara", "could not ".($want ? "give" : "take")." role admin for ".$name." (passwords.json not writable)", "FAILED");
+        return;
+      }
+      if ($want) {
+        $roles[] = $role_id;
+      } else {
+        $roles = array_values(array_filter($roles, function ($r) use ($role_id) { return (string)$r !== (string)$role_id; }));
+      }
+      $d['users'][$key]['roles'] = $roles;
+      saveDB($d);
+      audit("login_clara", ($want ? "gave" : "took")." role admin ".($want ? "to " : "from ").$name." (CLARA administrator: ".($want ? "yes" : "no").")", "INFO");
+      return;
+    }
   }
 
   // Finishes a sign-in on CLARA's return (code and state). On success the FIONA session
@@ -1159,17 +1292,33 @@ function getUsersByRole( $role_in ) {
       'code_verifier' => $tx['verifier'],
       'redirect_uri' => $c['redirect_uri']
     ));
-    if ($status != 200 || !isset($answer['grant']) || !isset($answer['user']['email'])) {
+    $email = isset($answer['user']['email']) ? trim((string)$answer['user']['email']) : "";
+    $username = isset($answer['user']['username']) ? trim((string)$answer['user']['username']) : "";
+    if ($status != 200 || !isset($answer['grant']) || ($email == "" && $username == "")) {
       $reason = isset($answer['error']) ? (string)$answer['error'] : ($status == 0 ? 'clara_unreachable' : 'http_'.$status);
       audit("login_clara", "code redemption refused: ".$reason, "FAILED");
       return array('error' => $reason);
     }
-    $email = (string)$answer['user']['email'];
-    $name = clara_sso_fiona_user($email);
+    $address = $email;
+    $name = clara_sso_fiona_user($email, $username);
+    if ($email == "") {
+      $email = $username; // shown and logged in place of the address
+    }
+    if ($name === FALSE && $c['create_accounts']) {
+      $display_name = isset($answer['user']['display_name']) ? trim((string)$answer['user']['display_name']) : "";
+      $name = clara_sso_create_user($address, $username, $display_name);
+      if ($name === FALSE) {
+        // shown as "FIONA has no account" by login_clara.php; the audit log has the reason
+        audit("login_clara", "could not create a FIONA account for ".$email." (passwords.json not writable?)", "FAILED");
+        return array('error' => 'no_fiona_account', 'email' => $email);
+      }
+    }
     if ($name === FALSE) {
-      audit("login_clara", "no FIONA account for ".$email, "FAILED");
+      audit("login_clara", "no FIONA account for ".$email.($username != "" && $username != $email ? " (username ".$username.")" : ""), "FAILED");
       return array('error' => 'no_fiona_account', 'email' => $email);
     }
+
+    clara_sso_sync_admin($name, $answer['user']);
 
     // a new session id for the signed-in session (no session fixation)
     session_regenerate_id(true);
@@ -1219,8 +1368,8 @@ function getUsersByRole( $role_in ) {
       return true; // CLARA could not answer: ask again at the next interval
     }
     $active = ($status == 200 && isset($answer['active']) && $answer['active'] === true);
-    if ($active && isset($answer['user']['email']) && strcasecmp($answer['user']['email'], $s['email']) != 0) {
-      $active = false; // the grant names somebody else now
+    if ($active && isset($answer['user']['id']) && $s['user_id'] !== "" && (string)$answer['user']['id'] !== (string)$s['user_id']) {
+      $active = false; // the grant names somebody else now (the CLARA id is stable; the address may be null)
     }
     if (!$active) {
       $reason = isset($answer['reason']) ? (string)$answer['reason'] : (isset($answer['error']) ? (string)$answer['error'] : 'http_'.$status);
@@ -1230,6 +1379,9 @@ function getUsersByRole( $role_in ) {
     }
     if (isset($answer['expires_in']) && (int)$answer['expires_in'] > 0) {
       $_SESSION['clara_sso']['expires_at'] = time() + (int)$answer['expires_in'];
+    }
+    if (isset($_SESSION['logged']) && isset($answer['user'])) {
+      clara_sso_sync_admin($_SESSION['logged'], $answer['user']);
     }
     return true;
   }

@@ -414,3 +414,41 @@ func TestSSOPurgesDeadRows(t *testing.T) {
 		t.Errorf("rows = %d, want 1 (the dead row purged)", n)
 	}
 }
+
+// TestSSOAnswersIsAdmin: redemption and check carry the account's is_admin flag as it
+// stands at that moment, so a client sees a grant or revocation at its next check
+// (REQ-AUTH-094, REQ-API-183/184, DEV-AUTH-26).
+func TestSSOAnswersIsAdmin(t *testing.T) {
+	e := ssoEnv(t)
+	u := e.mustUser("ola@example.org")
+
+	code := issueSSOCode(t, e, u)
+	rec := e.do("POST", "/api/v1/sso/token", ssoTokenBody(code, nil), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("token: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"is_admin":false`) {
+		t.Errorf("token answer for a non-administrator = %s, want \"is_admin\":false", rec.Body.String())
+	}
+	var tok struct {
+		Grant string `json:"grant"`
+	}
+	e.decode(rec, &tok)
+
+	e.exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, u.ID)
+	if got := checkSSOGrant(t, e, tok.Grant); !got.Active || !got.User.IsAdmin {
+		t.Errorf("check after the grant of is_admin = %+v, want active with is_admin", got)
+	}
+	e.exec(`UPDATE users SET is_admin = 0 WHERE id = ?`, u.ID)
+	if got := checkSSOGrant(t, e, tok.Grant); !got.Active || got.User.IsAdmin {
+		t.Errorf("check after the revocation = %+v, want active without is_admin", got)
+	}
+
+	admin := e.mustUser("kari@example.org")
+	e.exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, admin.ID)
+	admin.IsAdmin = true
+	rec = e.do("POST", "/api/v1/sso/token", ssoTokenBody(issueSSOCode(t, e, admin), nil), nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"is_admin":true`) {
+		t.Errorf("token answer for an administrator: %d %s", rec.Code, rec.Body.String())
+	}
+}
