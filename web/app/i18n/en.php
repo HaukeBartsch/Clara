@@ -408,7 +408,7 @@ return [
     'admin.check.api.proxies.off' => 'Not set: every request seems to come from nginx\'s address, so rate limiting cannot tell callers apart. The guide sets 127.0.0.0/8,::1.',
     'admin.check.api.clock.title' => 'Clock synchronization',
     'admin.check.api.clock.ok' => 'The system clock is synchronized.',
-    'admin.check.api.clock.unsynced' => 'The system clock is not synchronized. Login codes and audit timestamps depend on it: run systemctl enable --now chronyd.',
+    'admin.check.api.clock.unsynced' => 'The system clock is not synchronized. Login codes and audit timestamps depend on it: make sure chronyd is running (systemctl enable --now chronyd) and that chronyc tracking shows a reachable time source.',
     'admin.check.api.clock.unknown' => 'Cannot be read on this platform.',
     'admin.check.api.selinux.title' => 'SELinux',
     'admin.check.api.selinux.ok' => 'Enforcing.',

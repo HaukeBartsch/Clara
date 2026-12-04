@@ -8,10 +8,6 @@ import (
 	"syscall"
 )
 
-// timeError is the clock state adjtimex(2) reports while the kernel clock is
-// not synchronized to a time source (TIME_ERROR).
-const timeError = 5
-
 // hostFacts reads the two INSTALL.md settings the API can see on Linux: an
 // NTP-synchronized clock (§4.1 — TOTP codes and audit timestamps depend on
 // it) and the SELinux mode (§7).
@@ -19,10 +15,12 @@ func hostFacts() HostFacts {
 	var f HostFacts
 
 	// A read-only adjtimex (no mode bits) needs no privilege and works for
-	// chronyd and ntpd alike.
+	// chronyd and ntpd alike. The returned state is deliberately ignored:
+	// it is TIME_ERROR whenever STA_UNSYNC is set, which chronyd keeps set
+	// while synchronized unless rtcsync is configured.
 	var tx syscall.Timex
-	if state, err := syscall.Adjtimex(&tx); err == nil {
-		synced := state != timeError
+	if _, err := syscall.Adjtimex(&tx); err == nil {
+		synced := clockSynchronized(int64(tx.Maxerror))
 		f.ClockSynchronized = &synced
 	}
 

@@ -3809,7 +3809,7 @@
           "host": {
             "type": "object",
             "properties": {
-              "clock_synchronized": { "type": ["boolean", "null"], "description": "The kernel clock is synchronized to a time source (adjtimex); null off Linux." },
+              "clock_synchronized": { "type": ["boolean", "null"], "description": "The kernel clock is synchronized to a time source: adjtimex maximum error below 16 s, as timedatectl reports it; null off Linux." },
               "selinux": { "type": ["string", "null"], "enum": ["enforcing", "permissive", "disabled", null], "description": "null off Linux or when unreadable." }
             }
           },

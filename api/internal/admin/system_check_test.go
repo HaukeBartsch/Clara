@@ -141,6 +141,18 @@ func TestIsLoopbackAddr(t *testing.T) {
 	}
 }
 
+// The clock counts as synchronized by the maximum-error estimate alone,
+// as systemd does: below 16 s yes, at the kernel's clamp no.
+func TestClockSynchronized(t *testing.T) {
+	for maxErr, want := range map[int64]bool{
+		0: true, 1_500: true, 15_999_999: true, 16_000_000: false, 16_000_001: false,
+	} {
+		if got := clockSynchronized(maxErr); got != want {
+			t.Errorf("clockSynchronized(%d) = %v, want %v", maxErr, got, want)
+		}
+	}
+}
+
 // The database half: SQLite reports its engine and nothing MariaDB-specific;
 // MariaDB reports its server settings and the audit partitions the writer
 // created (Audit_Logging_Design.md §6.1).

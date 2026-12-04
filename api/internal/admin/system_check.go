@@ -55,6 +55,20 @@ type HostFacts struct {
 	SELinux           *string `json:"selinux"`
 }
 
+// maxClockErrorMicros is the kernel's NTP_PHASE_LIMIT, 16 s: the kernel
+// clamps its maximum-error estimate there once no time daemon updates it.
+const maxClockErrorMicros = 16_000_000
+
+// clockSynchronized applies systemd's rule (timedatectl "System clock
+// synchronized"): the kernel clock counts as synchronized while adjtimex's
+// maximum-error estimate, in microseconds, stays below 16 s. The STA_UNSYNC
+// flag is not consulted — chronyd keeps it set while synchronized unless
+// rtcsync is configured, to keep the kernel from writing the RTC. Without a
+// running daemon the estimate grows by 500 µs/s and reaches the limit.
+func clockSynchronized(maxErrorMicros int64) bool {
+	return maxErrorMicros < maxClockErrorMicros
+}
+
 func (h *Handler) registerSystemCheck(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/check", h.getSystemCheck)
 }

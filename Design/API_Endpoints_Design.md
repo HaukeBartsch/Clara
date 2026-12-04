@@ -1376,7 +1376,7 @@ Every export that ends writes one `audit_export` entry naming the filters applie
 | `running_as_root` | effective user id 0; `null` where the platform has none |
 | `weak_secrets` | names among `INTERNAL_SERVICE_TOKEN`, `ANON_SALT` and (MariaDB) `DB_PASSWORD` whose value is empty, the development default, contains `CHANGE_ME`, or is shorter than 16 characters |
 | `bootstrap.password_configured`, `bootstrap.password_unchanged` | `ADMIN_BOOTSTRAP_PASSWORD` set; the `ADMIN_BOOTSTRAP_EMAIL` account's stored hash still verifies against it (one argon2id verification) — `null` when not set or no such account |
-| `host.clock_synchronized` | Linux `adjtimex(2)` read without mode bits: `TIME_ERROR` = unsynchronized; `null` elsewhere |
+| `host.clock_synchronized` | Linux `adjtimex(2)` read without mode bits: synchronized while the maximum-error estimate is below 16 s, the rule systemd's `timedatectl` applies. The returned state and `STA_UNSYNC` are not consulted, because chronyd keeps that flag set while synchronized unless `rtcsync` is configured; `null` elsewhere |
 | `host.selinux` | `/sys/fs/selinux/enforce` (`enforcing`/`permissive`; absent = `disabled`); `null` off Linux or unreadable |
 | `database.connection`, `version`, `schema_version` | the dialect; `VERSION()` / `sqlite_version()`; the migration table |
 | `database.character_set_server`, `collation_server`, `time_zone`, `system_time_zone`, `max_allowed_packet`, `bind_address` | MariaDB global variables (`bind_address` `""` when unset — every interface) |

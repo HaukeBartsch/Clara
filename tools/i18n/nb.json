@@ -252,7 +252,7 @@
     "admin.check.api.proxies.off": "Ikke satt: alle forespørsler ser ut til å komme fra adressen til nginx, så hastighetsbegrensningen kan ikke skille avsendere fra hverandre. Veiledningen setter 127.0.0.0/8,::1.",
     "admin.check.api.clock.title": "Klokkesynkronisering",
     "admin.check.api.clock.ok": "Systemklokken er synkronisert.",
-    "admin.check.api.clock.unsynced": "Systemklokken er ikke synkronisert. Innloggingskoder og tidsstempler i revisjonsloggen avhenger av den: kjør systemctl enable --now chronyd.",
+    "admin.check.api.clock.unsynced": "Systemklokken er ikke synkronisert. Innloggingskoder og tidsstempler i revisjonsloggen avhenger av den: sørg for at chronyd kjører (systemctl enable --now chronyd) og at chronyc tracking viser en tidskilde som kan nås.",
     "admin.check.api.clock.unknown": "Kan ikke leses på denne plattformen.",
     "admin.check.api.selinux.title": "SELinux",
     "admin.check.api.selinux.ok": "Håndheves (enforcing).",
