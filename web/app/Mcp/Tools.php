@@ -24,6 +24,9 @@ final class Tools
     /** Rows a statistics tool reads through at most. */
     private const STATS_ROW_CAP = 50_000;
 
+    /** Project names a failed name lookup lists, so the model can pick one without another call. */
+    private const ROSTER_CAP = 20;
+
     /** Rows one `create_records` call may import (the data API's own limit is respected too). */
     private const IMPORT_CAP = 500;
 
@@ -52,33 +55,41 @@ final class Tools
      */
     public function definitions(): array
     {
+        // Every per-project tool takes the project either way: by the name the administrator used,
+        // which the model has from the question, or by the id an earlier result gave it. Neither is
+        // `required` in the schema — one of the two is, which projectId() enforces and says.
+        $project = [
+            'project_id' => ['type' => 'integer', 'description' => 'Numeric project id, from list_projects or an earlier result'],
+            'project_name' => ['type' => 'string', 'description' => 'The project\'s name, instead of project_id'],
+        ];
+
         return [
             $this->def('list_projects', 'List every project the administrator can see: id, name, organization and record/instrument/field counts.', [], 'read', []),
             $this->def('get_project_setup', 'One project\'s structure: mode, arms with their events (unique_event_name identifies an event), instruments (id, name, is_survey, repeating_events) and the instrument-to-event mapping per arm.', [
-                'project_id' => ['type' => 'integer', 'description' => 'Numeric project id'],
-            ], 'read', ['project_id']),
+                ...$project,
+            ], 'read', []),
             $this->def('get_record_status', 'The Record Status Dashboard of a project: one row per record with each instrument\'s completion. Rows are capped; the result says when truncated.', [
-                'project_id' => ['type' => 'integer'],
-            ], 'read', ['project_id']),
+                ...$project,
+            ], 'read', []),
             $this->def('export_records', 'Export data rows of a project (REDCap semantics): pick fields by field_name, optionally one event. Returns up to 200 rows.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'fields' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'field_name values to export'],
                 'event' => ['type' => 'string', 'description' => 'Optional unique_event_name filter'],
-            ], 'read', ['project_id', 'fields']),
+            ], 'read', ['fields']),
             $this->def('marginal_stats', 'Marginal distribution of one field across all records: value counts and shares; for numeric fields also n, mean, SD, min, max and histogram bins.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'field' => ['type' => 'string', 'description' => 'field_name to summarise'],
                 'event' => ['type' => 'string', 'description' => 'Optional unique_event_name filter'],
-            ], 'read', ['project_id', 'field']),
+            ], 'read', ['field']),
             $this->def('ttest', 'Welch two-sample t-test: compares a numeric value_field between the two groups formed by group_field (must have exactly two distinct values). Missing values are skipped.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'value_field' => ['type' => 'string'],
                 'group_field' => ['type' => 'string'],
                 'event' => ['type' => 'string', 'description' => 'Optional unique_event_name filter'],
-            ], 'read', ['project_id', 'value_field', 'group_field']),
-            // First of the write tools because it produces the project_id every other write needs
+            ], 'read', ['value_field', 'group_field']),
+            // First of the write tools because it produces the project every other write acts on
             // (REQ-AI-015). One call, one project: a request for five projects is five confirmations.
-            $this->def('create_project', 'Create a project. Only project_name is required; the answer carries the new project id, which all the other write tools need. A new project opens with arm_num 1, one event "baseline_arm_1" and one instrument named "instrument".', [
+            $this->def('create_project', 'Create a project. Only project_name is required; the answer carries the new project id. The other write tools then take that id as project_id, or the same name as project_name. A new project opens with arm_num 1, one event "baseline_arm_1" and one instrument named "instrument".', [
                 'project_name' => ['type' => 'string', 'description' => 'Project name; must not exist yet'],
                 'organization' => ['type' => 'string'],
                 'pi_name' => ['type' => 'string', 'description' => 'Principal investigator, full name'],
@@ -94,33 +105,33 @@ final class Tools
                 'record_naming' => ['type' => 'string', 'enum' => ['auto', 'manual'], 'description' => 'How record ids are assigned; manual when omitted'],
             ], 'write', ['project_name']),
             $this->def('create_records', 'Create or update records in bulk (REDCap import semantics): each object holds the record id field plus any field values. Up to 500 rows per call.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'records' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => true]],
-            ], 'write', ['project_id', 'records']),
+            ], 'write', ['records']),
             $this->def('add_event', 'Add an event to an arm (Setup): arm_num plus a readable event_name.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'arm_num' => ['type' => 'integer'],
                 'event_name' => ['type' => 'string'],
-            ], 'write', ['project_id', 'arm_num', 'event_name']),
+            ], 'write', ['arm_num', 'event_name']),
             $this->def('add_instrument', 'Add an instrument by name to a project (Design).', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'name' => ['type' => 'string'],
-            ], 'write', ['project_id', 'name']),
+            ], 'write', ['name']),
             $this->def('set_instrument_survey', 'Turn the survey flag of an instrument on or off (Design).', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'instrument_id' => ['type' => 'integer'],
                 'is_survey' => ['type' => 'boolean'],
-            ], 'write', ['project_id', 'instrument_id', 'is_survey']),
+            ], 'write', ['instrument_id', 'is_survey']),
             $this->def('set_instrument_repeatable', 'Set which events an instrument repeats in (empty list turns repeating off).', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'instrument_id' => ['type' => 'integer'],
                 'events' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'unique_event_name values'],
-            ], 'write', ['project_id', 'instrument_id', 'events']),
+            ], 'write', ['instrument_id', 'events']),
             $this->def('assign_instruments_to_events', 'Replace one arm\'s instrument-to-event mapping: object of instrument name to list of unique_event_name.', [
-                'project_id' => ['type' => 'integer'],
+                ...$project,
                 'arm_num' => ['type' => 'integer'],
                 'mapping' => ['type' => 'object', 'additionalProperties' => ['type' => 'array', 'items' => ['type' => 'string']]],
-            ], 'write', ['project_id', 'arm_num', 'mapping']),
+            ], 'write', ['arm_num', 'mapping']),
         ];
     }
 
@@ -174,7 +185,18 @@ final class Tools
                 'tool' => $name, 'code' => $e->code(), 'status' => $e->status(),
             ]);
 
-            return self::failure($e->code(), $e->getMessage() !== '' ? $e->getMessage() : $e->code());
+            $message = $e->getMessage() !== '' ? $e->getMessage() : $e->code();
+            // A small model guesses project ids (seen live: 123 for a project it knew only by
+            // name) and, told only "not found", gives up instead of looking the id up. The result
+            // says where the id comes from, so the next round can recover.
+            if ($e->code() === 'not_found' && isset($args['project_id'])) {
+                $message .= ' — there may be no project ' . json_encode($args['project_id']) . '.'
+                    . ' Call this tool again with the project\'s name as project_name instead, or call list_projects to find its id.';
+            }
+
+            return self::failure($e->code(), $message);
+        } catch (ToolFailure $e) {
+            return self::failure($e->failureCode(), $e->getMessage());
         } catch (\InvalidArgumentException $e) {
             return self::failure('invalid_request', $e->getMessage());
         }
@@ -206,7 +228,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function getProjectSetup(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $base = '/api/v1/projects/' . $projectId;
 
         $detail = $this->api->get($base);
@@ -247,7 +269,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function getRecordStatus(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $rows = self::rowsOf($this->api->get('/api/v1/projects/' . $projectId . '/record-status'));
         $total = count($rows);
         $truncated = $total > self::ROW_CAP;
@@ -261,7 +283,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function exportRecords(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $fields = self::stringList($args['fields'] ?? [], 'fields');
         if ($fields === []) {
             throw new \InvalidArgumentException('fields must name at least one field_name');
@@ -290,7 +312,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function marginalStats(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $field = self::requiredString($args, 'field');
 
         $params = ['content' => 'record', 'fields' => [$field]];
@@ -321,7 +343,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function ttest(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $valueField = self::requiredString($args, 'value_field');
         $groupField = self::requiredString($args, 'group_field');
 
@@ -407,7 +429,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function createRecords(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         if (!is_array($args['records'] ?? null) || $args['records'] === []) {
             throw new \InvalidArgumentException('records must be a non-empty list of objects');
         }
@@ -434,7 +456,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function addEvent(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $answer = $this->api->post('/api/v1/projects/' . $projectId . '/events', [
             'arm_num' => (int) ($args['arm_num'] ?? 0),
             'event_name' => self::requiredString($args, 'event_name'),
@@ -446,7 +468,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function addInstrument(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $answer = $this->api->post('/api/v1/projects/' . $projectId . '/instruments', [
             'name' => self::requiredString($args, 'name'),
         ]);
@@ -457,7 +479,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function setInstrumentSurvey(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $instrumentId = (int) ($args['instrument_id'] ?? 0);
         if ($instrumentId <= 0) {
             throw new \InvalidArgumentException('instrument_id must be a positive integer');
@@ -488,7 +510,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function setInstrumentRepeatable(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         $instrumentId = (int) ($args['instrument_id'] ?? 0);
         if ($instrumentId <= 0) {
             throw new \InvalidArgumentException('instrument_id must be a positive integer');
@@ -507,7 +529,7 @@ final class Tools
     /** @return array<string, mixed> */
     private function assignInstrumentsToEvents(array $args): array
     {
-        $projectId = self::projectId($args);
+        $projectId = $this->projectId($args);
         if (!is_array($args['mapping'] ?? null)) {
             throw new \InvalidArgumentException('mapping must be an object of instrument name to event list');
         }
@@ -557,14 +579,98 @@ final class Tools
         return (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
-    private static function projectId(array $args): int
+    /**
+     * The project a per-project tool acts on, from `project_id` or `project_name`. The name is what
+     * the model has from the question, and the id is what it guesses when it has no result to take it
+     * from (seen live: 123 and 1234 for projects it knew only by name) — so a name is resolved here
+     * against the projects this administrator can see, the list `list_projects` shows. Matching is
+     * exact up to case and surrounding space: a write is confirmed against the name the model wrote
+     * (REQ-AI-007), and a nearest match would change a project the administrator never saw named.
+     * Given both, they must agree; a guessed id next to the right name is refused with the right id
+     * rather than silently overruled either way.
+     *
+     * @param array<string, mixed> $args
+     */
+    private function projectId(array $args): int
     {
-        $projectId = (int) ($args['project_id'] ?? 0);
-        if ($projectId <= 0) {
-            throw new \InvalidArgumentException('project_id must be a positive integer');
+        $name = isset($args['project_name']) && is_scalar($args['project_name']) ? trim((string) $args['project_name']) : '';
+        $hasId = isset($args['project_id']) && $args['project_id'] !== '';
+        if ($name === '') {
+            $projectId = (int) ($args['project_id'] ?? 0);
+            if ($projectId <= 0) {
+                throw new \InvalidArgumentException($hasId
+                    ? 'project_id must be a positive integer'
+                    : 'name the project: project_name (its name) or project_id (its id)');
+            }
+
+            return $projectId;
         }
 
-        return $projectId;
+        $wanted = self::nameKey($name);
+        $exact = [];
+        $close = [];
+        $all = [];
+        foreach (self::rowsOf($this->api->get('/api/v1/projects')) as $project) {
+            $projectName = (string) ($project['project_name'] ?? '');
+            $all[] = self::json($projectName) . ' (id ' . (int) ($project['id'] ?? 0) . ')';
+            $key = self::nameKey($projectName);
+            if ($key === $wanted) {
+                $exact[] = $project;
+            } elseif ($key !== '' && (str_contains($key, $wanted) || str_contains($wanted, $key))) {
+                $close[] = self::json($projectName) . ' (id ' . (int) ($project['id'] ?? 0) . ')';
+            }
+        }
+
+        if ($exact === []) {
+            throw new ToolFailure('not_found', 'No project is named ' . self::json($name) . '.'
+                . ($close !== []
+                    ? ' Projects with a similar name: ' . implode(', ', $close) . '. If one of them is the project meant,'
+                        . ' call this tool again now with that name as project_name.'
+                    : self::projectRoster($all)));
+        }
+        if (count($exact) > 1) {
+            // Names are unique as stored, but not up to case; the id tells such twins apart.
+            throw new ToolFailure('ambiguous', 'More than one project is named ' . self::json($name) . ': '
+                . implode('; ', array_map(static fn (array $p): string => (int) ($p['id'] ?? 0) . ' ' . (string) ($p['project_name'] ?? ''), $exact))
+                . ' — call again with project_id instead.');
+        }
+
+        $resolved = (int) ($exact[0]['id'] ?? 0);
+        if ($hasId && (int) $args['project_id'] !== $resolved) {
+            throw new \InvalidArgumentException('project_id ' . self::json($args['project_id']) . ' and project_name '
+                . self::json($name) . ' (id ' . $resolved . ') name different projects; call again with only one of them');
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * The projects there are, for a name that matched none: told the list, the model can pick from it
+     * in its next call; told only to call list_projects, it passed that advice on to the administrator
+     * instead (seen live). Long lists are cut, since every name costs context.
+     *
+     * @param list<string> $all
+     */
+    private static function projectRoster(array $all): string
+    {
+        if ($all === []) {
+            return ' There are no projects.';
+        }
+        $shown = array_slice($all, 0, self::ROSTER_CAP);
+
+        return ' The projects are: ' . implode(', ', $shown)
+            . (count($all) > count($shown) ? ', and ' . (count($all) - count($shown)) . ' more (list_projects shows all)' : '')
+            . '. If one of them is the project meant, call this tool again now with that name as project_name.';
+    }
+
+    /**
+     * A project name as the lookup compares it: case does not count, and neither do the separators a
+     * model rewrites a name with — "heart_study" for "Heart Study" was seen live. Two projects that
+     * differ only there both match, which projectId() refuses as ambiguous rather than picking one.
+     */
+    private static function nameKey(string $name): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/[\s_-]+/u', ' ', $name)));
     }
 
     /** @param array<string, mixed> $args */

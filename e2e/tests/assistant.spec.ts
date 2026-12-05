@@ -47,10 +47,11 @@ async function projectNames(page: Page): Promise<Array<string>> {
 }
 
 /**
- * Replaces the vendored engine with one that answers the way web-llm's Hermes path does, and
- * records every request it receives in `window.__engineCalls`. Two scenarios share it: an ordinary
- * tool round followed by a prose answer, and — when the question says "repeat yourself" — a model
- * that ignores the result it was handed and asks for the same call again.
+ * Replaces the vendored engine with one that answers the way Hermes-3 does under this client's own
+ * tool protocol — free text, a call written as a `<tool_call>` block — and records every request it
+ * receives in `window.__engineCalls`. The question picks the scenario: an ordinary call followed by a
+ * prose answer; "repeat yourself", a model that ignores its result and asks for the same call again;
+ * "chain", a second call built on the first one's result; "ramble", a reply cut off by `max_tokens`.
  */
 async function stubHermesEngine(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -63,26 +64,36 @@ async function stubHermesEngine(page: Page): Promise<void> {
           const calls = []
           window.__engineCalls = calls
           const delta = (part, reason) => ({ choices: [{ delta: part, finish_reason: reason || null, index: 0 }] })
-          const askForProjects = () => [
-            delta({ role: "assistant", tool_calls: [{ index: 0, function: { name: "list_projects", arguments: "{}" } }] }),
-            delta({}, "tool_calls"),
+          // Streamed in pieces that split the tag itself: the bubble must never show a half-written
+          // "<tool" while the rest of the block is still arriving.
+          const askFor = (name, args) => [
+            delta({ content: "<tool" }),
+            delta({ content: "_call>\\n{\\"arguments\\": " + JSON.stringify(args) + ", " }),
+            delta({ content: "\\"name\\": " + JSON.stringify(name) + "}\\n</tool_call>" }),
+            delta({}, "stop"),
           ]
+          const say = (text, reason) => [delta({ content: text }), delta({}, reason || "stop")]
           export async function CreateMLCEngine(modelId, options) {
             if (options && options.initProgressCallback) { options.initProgressCallback({ progress: 1 }) }
             return {
               chat: {
                 completions: {
                   create(request) {
-                    calls.push(JSON.parse(JSON.stringify({ messages: request.messages, tools: request.tools })))
-                    const askedForTools = request.tools !== undefined
-                    const ignoresItsResult = JSON.stringify(request.messages).includes("repeat yourself")
+                    calls.push(JSON.parse(JSON.stringify({ messages: request.messages, tools: request.tools, max_tokens: request.max_tokens })))
+                    const messages = request.messages
+                    const question = [...messages].reverse().find((message) => message.role === "user").content
+                    const results = messages.slice(messages.findLastIndex((message) => message.role === "user")).filter((message) => message.role === "tool").length
                     let chunks
-                    if (calls.length === 1 || (ignoresItsResult && askedForTools)) {
-                      chunks = askForProjects()
-                    } else if (calls.length === 2 && askedForTools) {
-                      chunks = [delta({}, "stop")]
+                    if (question.includes("repeat yourself")) {
+                      chunks = askFor("list_projects", {})
+                    } else if (question.includes("chain") && results === 1) {
+                      chunks = askFor("get_project_setup", { project_id: 1 })
+                    } else if (question.includes("ramble")) {
+                      chunks = say("Projects, projects, and more", "length")
+                    } else if (results === 0) {
+                      chunks = askFor("list_projects", {})
                     } else {
-                      chunks = [delta({ content: "One project, 42 records." }), delta({}, "stop")]
+                      chunks = say("One project, 42 records.")
                     }
                     return (async function* () { for (const chunk of chunks) { yield chunk } })()
                   },
@@ -111,10 +122,10 @@ async function stubHermesEngine(page: Page): Promise<void> {
 }
 
 /** The requests the stubbed engine received, newest last. */
-async function engineCalls(page: Page): Promise<Array<{ messages: Array<{ role: string; content: string | null }>; tools: unknown }>> {
-  return (await page.evaluate(() => (window as unknown as Record<string, unknown>).__engineCalls)) as Array<
-    { messages: Array<{ role: string; content: string | null }>; tools: unknown }
-  >
+type EngineCall = { messages: Array<{ role: string; content: string | null }>; tools: unknown; max_tokens: unknown }
+
+async function engineCalls(page: Page): Promise<Array<EngineCall>> {
+  return (await page.evaluate(() => (window as unknown as Record<string, unknown>).__engineCalls)) as Array<EngineCall>
 }
 
 test.describe("clara assistant (AI_Assistant)", () => {
@@ -227,13 +238,11 @@ test.describe("clara assistant (AI_Assistant)", () => {
   })
 
   test("a GPU the browser took back is named as that, and the dead model stops being offered", async ({ page }) => {
-    // A real sequence on Safari/macOS: the tab idles, the WebGPU device is released, WebLLM
-    // unloads the pipeline — and its dispose() deletes the wasm grammar matcher without clearing
-    // the field that holds it (vendored web-llm v0.2.86: dispose at 11962, the truthiness test
-    // that then passes at 12193), so the next request surfaces an embind `BindingError` about a
-    // `GrammarMatcher` instead of a device loss. Two rules are under test: an administrator is
-    // told what went away and what to do (reload), in words, not about a matcher they have never
-    // heard of — and the page stops accepting messages for a model that cannot generate again.
+    // A real sequence on Safari/macOS: the tab idles, the WebGPU device is released, and WebLLM
+    // unloads the model. The engine only logs the loss; what reaches this page is the next request
+    // failing because no model is loaded any more (`ModelNotLoadedError`). Two rules are under test:
+    // an administrator is told what went away and what to do (reload), in words, not in engine
+    // internals — and the page stops accepting messages for a model that cannot generate again.
     await signInAsAdmin(page)
     // As in stubHermesEngine: with no config on disk startup stops at "model missing", and this
     // scenario needs a model that reported ready once before its device went away.
@@ -250,8 +259,8 @@ test.describe("clara assistant (AI_Assistant)", () => {
           export async function CreateMLCEngine() {
             return {
               chat: { completions: { create() {
-                const failure = new Error("Cannot pass deleted object as a pointer of type GrammarMatcher")
-                failure.name = "BindingError"
+                const failure = new Error("Model not loaded before trying to complete ChatCompletionRequest. Please ensure you have called MLCEngine.reload(model) to load the model before initiating APIs, or initialize your engine using CreateMLCEngine() with a valid model configuration.")
+                failure.name = "ModelNotLoadedError"
                 throw failure
               } } },
             }
@@ -274,8 +283,8 @@ test.describe("clara assistant (AI_Assistant)", () => {
     await input.press("Enter")
 
     await expect(status).toContainText("This page lost its GPU")
-    // The embind wording belongs in the report below, not in the line that is read aloud.
-    await expect(status).not.toContainText("GrammarMatcher")
+    // The engine's wording belongs in the report below, not in the line that is read aloud.
+    await expect(status).not.toContainText("ModelNotLoadedError")
     await expect(status).not.toContainText("admin.assistant.error")
     await expect(input).toBeDisabled()
 
@@ -284,15 +293,14 @@ test.describe("clara assistant (AI_Assistant)", () => {
     await details.locator("summary").click()
     // Retired rather than merely errored: the next turn would have met the same dead handle.
     await expect(details).toContainText("engine=absent")
-    await expect(details).toContainText("GrammarMatcher")
+    await expect(details).toContainText("ModelNotLoadedError")
   })
 
-  test("the tool loop speaks the shape the Hermes engine answers in", async ({ page }) => {
-    // The engine is replaced, not skipped: web-llm's Hermes path has three rules this client exists
-    // to satisfy — a request carrying `system` throws CustomSystemPromptError, a request carrying
-    // `tools` answers only with a JSON array of calls (never prose), and those calls carry no id.
-    // None of that is observable without a GPU, which CI browsers do not have, so the vendored
-    // module is swapped for one that replies exactly as the engine does and records what it received.
+  test("the tool loop speaks Hermes' own format, in free text", async ({ page }) => {
+    // The engine is replaced, not skipped: what this client owes the model is observable only in the
+    // requests it sends, and CI browsers have no GPU. The vendored engine's `tools` parameter is never
+    // used — it forces every reply into a JSON array of calls, and Hermes-3 then never stops calling
+    // (AI_Assistant_Design.md §5) — so the protocol travels in the system prompt and the replies.
     await stubHermesEngine(page)
     await signInAsAdmin(page)
     await page.goto("/admin?section=assistant")
@@ -302,43 +310,82 @@ test.describe("clara assistant (AI_Assistant)", () => {
     await input.fill("how many projects are there?")
     await input.press("Enter")
 
-    // The tool call the engine reported ran for real, through this application's own endpoint.
+    // The tool call the model wrote ran for real, through this application's own endpoint.
     await expect(page.locator(".clara-as-tool").first()).toContainText("list_projects")
     await expect(page.locator(".clara-as-tool").first()).toContainText("done")
+    // The bubble holds the prose and nothing of the call block that preceded it.
     await expect(page.locator(".clara-as-msg-assistant p").last()).toHaveText("One project, 42 records.")
     // The turn is over and the status line says so. It last read "Thinking…" on the way into the
     // stream, and an answered page used to go on claiming it was still working.
     await expect(page.locator("[data-clara-as-status]")).toContainText("Ready for the next question.")
 
-    const calls = (await page.evaluate(() => (window as unknown as Record<string, unknown>).__engineCalls)) as Array<{
-      messages: Array<{ role: string; content: string | null }>
-      tools: unknown
-    }>
-    expect(calls.length).toBeGreaterThanOrEqual(3)
-    // 1. No request ever carries a system message; its text leads the first user turn instead.
+    const calls = await engineCalls(page)
+    // One round that called, one that answered.
+    expect(calls.length).toBe(2)
     for (const call of calls) {
-      expect(call.messages.map((message) => message.role)).not.toContain("system")
+      // 1. No request hands the engine `tools`, and every one is bounded in length.
+      expect(call.tools).toBeUndefined()
+      expect(Number(call.max_tokens)).toBeGreaterThan(0)
+      // 2. The system message carries Clara's instructions and the tool protocol with the signatures.
+      expect(call.messages[0].role).toBe("system")
+      expect(call.messages[0].content ?? "").toContain("You are Clara")
+      expect(call.messages[0].content ?? "").toContain("<tools>")
+      expect(call.messages[0].content ?? "").toContain("\"name\":\"list_projects\"")
+      expect(call.messages[0].content ?? "").toContain("<tool_call>")
     }
-    expect(calls[0].messages[0].role).toBe("user")
-    expect(calls[0].messages[0].content ?? "").toContain("You are Clara")
-    // 2. The prose answer comes from a request without tools; the call rounds carry them.
-    expect(calls[0].tools).toBeTruthy()
-    expect(calls[calls.length - 1].tools).toBeUndefined()
-    // 3. The engine's id-less call is named, and its tool result answers that name.
-    const toolRound = calls[2].messages.find((message) => message.role === "tool")
-    expect(toolRound).toBeTruthy()
-    //    …and the result is wrapped the way Hermes-3 was trained to read one. MLC's template for this
-    //    model renders a `tool` turn as role plus bare content, with no < tool_response> markers.
-    expect(toolRound?.content ?? "").toContain("< tool_response>")
+    // 3. The model's own call stays in the history verbatim, and its result follows it, wrapped the
+    //    way Hermes-3 was trained to read one and named after the tool that produced it.
+    const second = calls[1].messages
+    const asked = second.find((message) => message.role === "assistant")
+    expect(asked?.content ?? "").toContain("<tool_call>")
+    const answered = second.find((message) => message.role === "tool")
+    expect(answered?.content ?? "").toMatch(/^<tool_response>\n\{"name":"list_projects","content":/)
+    expect(answered?.content ?? "").toMatch(/<\/tool_response>$/)
 
     // And the answer stays in the conversation: a follow-up sees the reply it follows up.
     await input.fill("and its records?")
     await input.press("Enter")
-    const followUp = (await page.evaluate(() => (window as unknown as Record<string, unknown>).__engineCalls)) as Array<{
-      messages: Array<{ role: string; content: string | null }>
-    }>
-    const seen = JSON.stringify(followUp[followUp.length - 1].messages)
-    expect(seen).toContain("One project, 42 records.")
+    await expect(page.locator(".clara-as-msg-assistant p").last()).toHaveText("One project, 42 records.")
+    const followUp = await engineCalls(page)
+    expect(JSON.stringify(followUp[followUp.length - 1].messages)).toContain("One project, 42 records.")
+  })
+
+  test("a result can lead to a further call before the answer", async ({ page }) => {
+    // The reason the protocol moved out of the engine: every round may call again or answer, so a
+    // question that needs the project list first and a project's setup second is one turn.
+    await stubHermesEngine(page)
+    await signInAsAdmin(page)
+    await page.goto("/admin?section=assistant")
+
+    const input = page.locator("[data-clara-as-input]")
+    await expect(input).toBeEnabled({ timeout: 15000 })
+    await input.fill("chain: which instruments does the first project have?")
+    await input.press("Enter")
+
+    await expect(page.locator(".clara-as-msg-assistant p").last()).toHaveText("One project, 42 records.")
+    const toolLines = page.locator(".clara-as-tool")
+    await expect(toolLines).toHaveCount(2)
+    await expect(toolLines.nth(0)).toContainText("list_projects")
+    // Whatever the API says about project 1 on this stack, the call was made and answered.
+    await expect(toolLines.nth(1)).toContainText("get_project_setup")
+    const calls = await engineCalls(page)
+    expect(calls.length).toBe(3)
+    expect(calls[2].messages.filter((message) => message.role === "tool")).toHaveLength(2)
+  })
+
+  test("a reply that runs into the token cap says it was cut off", async ({ page }) => {
+    await stubHermesEngine(page)
+    await signInAsAdmin(page)
+    await page.goto("/admin?section=assistant")
+
+    const input = page.locator("[data-clara-as-input]")
+    await expect(input).toBeEnabled({ timeout: 15000 })
+    await input.fill("ramble about the projects")
+    await input.press("Enter")
+
+    await expect(page.locator(".clara-as-msg-assistant p").last()).toHaveText("Projects, projects, and more")
+    await expect(page.locator("[data-clara-as-status]")).toContainText("cut off")
+    await expect(page.locator("[data-clara-as-status]")).not.toContainText("admin.assistant")
   })
 
   test("a model that ignores the result it was handed is stopped, not indulged", async ({ page }) => {
@@ -379,6 +426,13 @@ test.describe("clara assistant (AI_Assistant)", () => {
     for (const tool of (tools.result as Record<string, Array<Record<string, unknown>>>).tools) {
       expect(tool.x_mode).toBeUndefined()
     }
+
+    // A guessed project id is answered with where real ids come from, so the model can recover.
+    const guessed = await mcp(page, "tools/call", { name: "get_project_setup", arguments: { project_id: 2147483647 } })
+    const guessedResult = guessed.result as { isError?: boolean; content: Array<{ text: string }> }
+    expect(guessedResult.isError).toBe(true)
+    expect(guessedResult.content[0].text).toMatch(/^not_found: /)
+    expect(guessedResult.content[0].text).toContain("with the project's name as project_name instead")
   })
 
   test("write tools are refused while the session is read-only, and allowed after enabling", async ({ page }) => {
@@ -449,6 +503,64 @@ test.describe("clara assistant (AI_Assistant)", () => {
     expect(inventedResult.content[0].text).toContain("colour")
   })
 
+  test("a per-project tool finds its project by name as well as by id", async ({ page }) => {
+    // The model has the project's name from the question and guesses ids it does not have, so every
+    // per-project tool takes project_name too — matched exactly up to case, never by nearest name,
+    // because a write is confirmed against the name the model wrote (REQ-AI-007).
+    await signInAsAdmin(page)
+    await page.goto("/admin?section=assistant")
+    await page.locator('form[action="/admin?action=assistant_mode"] button[type="submit"]').click()
+    await expect(page.getByText("Read & write", { exact: true })).toBeVisible()
+
+    const name = `Named Lookup ${Date.now()}`
+    const created = await mcp(page, "tools/call", { name: "create_project", arguments: { project_name: name } })
+    const projectId = Number((created.result as { structuredContent?: Record<string, unknown> }).structuredContent?.project_id)
+    expect(projectId).toBeGreaterThan(0)
+
+    type Result = { isError?: boolean; content: Array<{ text: string }> }
+    const setup = async (args: Record<string, unknown>) =>
+      (await mcp(page, "tools/call", { name: "get_project_setup", arguments: args })).result as unknown as Result
+
+    // By name, and by the same name in another case with extra spaces: the same project as by id.
+    const byId = await setup({ project_id: projectId })
+    const byName = await setup({ project_name: name })
+    const loosely = await setup({ project_name: `  ${name.toUpperCase()} ` })
+    expect(byId.isError).toBeUndefined()
+    expect(byName.content[0].text).toBe(byId.content[0].text)
+    expect(loosely.content[0].text).toBe(byId.content[0].text)
+
+    // An id and a name that agree are fine; ones that do not are refused with the right id named.
+    expect((await setup({ project_id: projectId, project_name: name })).isError).toBeUndefined()
+    const clash = await setup({ project_id: 2147483647, project_name: name })
+    expect(clash.isError).toBe(true)
+    expect(clash.content[0].text).toContain(`(id ${projectId}) name different projects`)
+
+    // No nearest match: part of the name is not found, but the result offers the candidates.
+    const partial = await setup({ project_name: name.slice(0, -3) })
+    expect(partial.isError).toBe(true)
+    expect(partial.content[0].text).toMatch(/^not_found: No project is named/)
+    expect(partial.content[0].text).toContain(`"${name}" (id ${projectId})`)
+    // A name nothing resembles is answered with the project names, to pick from in the next call.
+    const unknown = await setup({ project_name: `Zzz ${Date.now()}` })
+    expect(unknown.content[0].text).toContain("The projects are: ")
+    // Separators a model rewrites a name with do not count: "named_lookup-…" is the same name.
+    const snake = await setup({ project_name: name.toLowerCase().replace(" ", "_").replace(" ", "-") })
+    expect(snake.content[0].text).toBe(byId.content[0].text)
+
+    // Neither argument: the tool says which two it takes.
+    const neither = await setup({})
+    expect(neither.isError).toBe(true)
+    expect(neither.content[0].text).toContain("project_name (its name) or project_id (its id)")
+
+    // A write tool resolves the name the same way (write mode is on for this session).
+    const added = (await mcp(page, "tools/call", { name: "add_instrument", arguments: { project_name: name, name: "by_name_form" } })).result as unknown as Result
+    expect(added.isError).toBeUndefined()
+    expect((await setup({ project_id: projectId })).content[0].text).toContain("by_name_form")
+
+    await page.locator('form[action="/admin?action=assistant_mode"] button[type="submit"]').click()
+    await expect(page.getByText("Read-only", { exact: true })).toBeVisible()
+  })
+
   test("a project the model asks for waits for the click that confirms it", async ({ page }) => {
     // REQ-AI-007 on the tool that opens a project: the arguments are on screen first, and until the
     // confirmation there is no project to find. The engine is stubbed to ask for exactly one — ten
@@ -465,23 +577,14 @@ test.describe("clara assistant (AI_Assistant)", () => {
         contentType: "text/javascript",
         body: `
           const projectName = ${JSON.stringify(name)}
-          let round = 0
           const delta = (part, reason) => ({ choices: [{ delta: part, finish_reason: reason || null, index: 0 }] })
           export async function CreateMLCEngine() {
             return {
               chat: { completions: { create(request) {
-                let chunks
-                if (request.tools === undefined) {
-                  chunks = [delta({ content: "Created " + projectName + "." }), delta({}, "stop")]
-                } else if (round === 0) {
-                  round = 1
-                  chunks = [
-                    delta({ role: "assistant", tool_calls: [{ index: 0, function: { name: "create_project", arguments: JSON.stringify({ project_name: projectName }) } }] }),
-                    delta({}, "tool_calls"),
-                  ]
-                } else {
-                  chunks = [delta({ content: "[]" }), delta({}, "tool_calls")]
-                }
+                const last = request.messages[request.messages.length - 1]
+                const chunks = last.role === "user"
+                  ? [delta({ content: "<tool_call>\\n" + JSON.stringify({ arguments: { project_name: projectName }, name: "create_project" }) + "\\n</tool_call>" }), delta({}, "stop")]
+                  : [delta({ content: "Created " + projectName + "." }), delta({}, "stop")]
                 return (async function* () { for (const c of chunks) { yield c } })()
               } } },
             }

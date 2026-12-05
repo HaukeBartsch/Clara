@@ -551,6 +551,7 @@ return [
     'admin.assistant.status.thinking' => 'Thinking…',
     'admin.assistant.status.ready' => 'Ready for the next question.',
     'admin.assistant.status.empty_answer' => 'The model stopped without answering (finish reason: {reason}).',
+    'admin.assistant.status.cut_off' => 'The answer was cut off after {tokens} tokens. Ask for less at once, or ask a narrower question.',
     'admin.assistant.status.tool_running' => 'running…',
     'admin.assistant.status.tool_done' => 'done',
     'admin.assistant.status.tool_failed' => 'failed',

@@ -1505,6 +1505,8 @@ final class ControlPanelController extends Controller
                 // The state a completed turn hands the status line back to; without it a page that
                 // had answered went on saying "Thinking…".
                 'admin.assistant.status.ready',
+                // A reply that ran into the per-generation token cap ends mid-sentence; this says so.
+                'admin.assistant.status.cut_off',
                 'admin.assistant.status.tool_running',
                 'admin.assistant.status.tool_done', 'admin.assistant.status.tool_failed',
                 'admin.assistant.status.declined', 'admin.assistant.status.tool_repeated',

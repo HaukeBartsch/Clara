@@ -70,12 +70,11 @@ DEST="${REPO_ROOT}/web/assets/models/${MODEL_ID}/resolve/main"
 LIB_BASE="https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models"
 
 # WASM and LOW_RESOURCE come from the model's record in the vendored bundle (`prebuiltAppConfig`),
-# the only source of truth for what this bundle can load. The list holds every model the bundle
-# admits to function calling — `functionCallingModelIds` — and nothing else, because that is a hard
-# gate in the engine: `ChatCompletionRequest.tools` on any other model id throws
-# `UnsupportedModelIdError` before inference, and the assistant sends tools on every turn. A Qwen3
-# install therefore loads its weights, shows "Model ready", and then fails each question; that is
-# what this list exists to prevent rather than to accommodate.
+# the only source of truth for what this bundle can load. The list holds the Hermes-3 models and
+# nothing else: the assistant writes Hermes-3's own `<tool_call>`/`<tool_response>` protocol into its
+# system prompt (AI_Assistant_Design.md §5), and these are the models it was written for and checked
+# against. The engine's own function-calling gate no longer applies — the assistant never sends
+# `tools` — so admitting another model means adding its case here and checking it live first.
 case "${MODEL_ID}" in
   Hermes-3-Llama-3.1-8B-q4f32_1-MLC) WASM="Llama-3_1-8B-Instruct-q4f32_1_cs1k-webgpu.wasm"; LOW_RESOURCE=false ;;
   Hermes-3-Llama-3.1-8B-q4f16_1-MLC) WASM="Llama-3_1-8B-Instruct-q4f16_1_cs1k-webgpu.wasm"; LOW_RESOURCE=false ;;
@@ -83,7 +82,7 @@ case "${MODEL_ID}" in
   Hermes-3-Llama-3.2-3B-q4f16_1-MLC) WASM="Llama-3.2-3B-Instruct-q4f16_1_cs1k-webgpu.wasm"; LOW_RESOURCE=true ;;
   *)
     echo "unknown MODEL_ID ${MODEL_ID}: add its compiled-library file name to this case (it comes from the web-llm bundle's model record)" >&2
-    echo "only these ids can be used at all: Hermes-3-Llama-3.1-8B-q4f3[2_1|16_1]-MLC, Hermes-3-Llama-3.2-3B-q4f[32_1|16_1]-MLC — the bundle refuses ChatCompletionRequest.tools for every other model (AI_Assistant_Design.md §7)" >&2
+    echo "supported ids: Hermes-3-Llama-3.1-8B-q4f[32_1|16_1]-MLC, Hermes-3-Llama-3.2-3B-q4f[32_1|16_1]-MLC — the assistant's tool protocol is Hermes-3's own (AI_Assistant_Design.md §7)" >&2
     exit 2 ;;
 esac
 

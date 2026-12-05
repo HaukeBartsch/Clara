@@ -389,6 +389,7 @@
     "admin.assistant.status.thinking": "Tenker…",
     "admin.assistant.status.ready": "Klar for neste spørsmål.",
     "admin.assistant.status.empty_answer": "Modellen stoppet uten å svare (årsak: {reason}).",
+    "admin.assistant.status.cut_off": "Svaret ble kuttet etter {tokens} tokens. Be om mindre om gangen, eller still et smalere spørsmål.",
     "admin.assistant.status.tool_running": "kjører…",
     "admin.assistant.status.tool_done": "ferdig",
     "admin.assistant.status.tool_failed": "mislyktes",
