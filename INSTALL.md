@@ -689,13 +689,21 @@ intermediate the same way. Do not use P-256 for CLARA's own key either: RSA (as 
 command above) or P-384 are fine.
 
 The same announcement recommends the hybrid post-quantum key exchange `X25519MLKEM768`. The
-shipped configurations leave key-exchange groups to the system OpenSSL. OpenSSL 3.5 (RHEL 10)
-supports the group, but the system crypto policy decides whether it is offered. OpenSSL 3.0–3.2
-(RHEL 9) does not support it and falls back to X25519, which still works but is not post-quantum.
-Check what the host offers with
+shipped configurations leave key-exchange groups to the system OpenSSL and its crypto policy.
+RHEL 9.8 and later and RHEL 10 ship OpenSSL 3.5, which supports the group; RHEL 10.2 and later
+offer it by default. On RHEL 9.8 and later, switch it on system-wide and restart the web server:
+
+```bash
+update-crypto-policies --set DEFAULT:PQ
+systemctl restart nginx        # or: systemctl restart httpd
+```
+
+The `PQ` subpolicy only adds algorithms; clients without ML-KEM fall back to X25519. Older RHEL 9
+minor releases (OpenSSL 3.0–3.2) lack the group: update to 9.8 or later with `dnf update`; no
+major OS upgrade is needed. Check what the host offers with
 `openssl s_client -connect clara.example.org:4444 -groups X25519MLKEM768 </dev/null`. To prefer it
-explicitly on an OpenSSL 3.5 host, add one line inside the TLS server block. This is optional, and
-nginx refuses to start if OpenSSL does not know a named group:
+explicitly in the server configuration as well, add one line inside the TLS server block. This is
+optional, and nginx refuses to start if OpenSSL does not know a named group:
 
 ```text
 nginx  (server block):     ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;
