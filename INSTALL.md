@@ -668,6 +668,43 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=clara.example.org
 chmod 0600 /etc/pki/tls/private/clara.key
 ```
 
+**Certificate algorithms.** As of **15 March 2027**, Chrome stops trusting CA keys that use ECDSA
+P-256 (secp256r1). It shows a full-page warning for any site whose certificate chains to such a CA
+([announcement](https://blog.google/security/keeping-https-connections-safe-in-chrome/)). The
+announcement does not exempt internal or locally installed CAs, so check every deployment, whether
+its certificate comes from a public CA or from the institution's own. List the key of each
+certificate the server sends:
+
+```bash
+openssl s_client -connect clara.example.org:4444 -showcerts </dev/null 2>/dev/null \
+  | awk '/BEGIN CERT/,/END CERT/' > /tmp/clara-chain.pem
+openssl crl2pkcs7 -nocrl -certfile /tmp/clara-chain.pem | openssl pkcs7 -print_certs -text -noout \
+  | grep -E "Subject:|Public Key Algorithm|NIST CURVE|ASN1 OID"
+```
+
+The first certificate is CLARA's own; the rest are the CA chain. If any CA certificate shows
+`prime256v1` / `P-256`, obtain a replacement from an RSA or P-384 chain before the deadline
+(preferably from a CA that meets CNSA 1.0), and replace an institutional CA's P-256 root or
+intermediate the same way. Do not use P-256 for CLARA's own key either: RSA (as in the test
+command above) or P-384 are fine.
+
+The same announcement recommends the hybrid post-quantum key exchange `X25519MLKEM768`. The
+shipped configurations leave key-exchange groups to the system OpenSSL. OpenSSL 3.5 (RHEL 10)
+supports the group, but the system crypto policy decides whether it is offered. OpenSSL 3.0–3.2
+(RHEL 9) does not support it and falls back to X25519, which still works but is not post-quantum.
+Check what the host offers with
+`openssl s_client -connect clara.example.org:4444 -groups X25519MLKEM768 </dev/null`. To prefer it
+explicitly on an OpenSSL 3.5 host, add one line inside the TLS server block. This is optional, and
+nginx refuses to start if OpenSSL does not know a named group:
+
+```text
+nginx  (server block):     ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;
+Apache (VirtualHost):      SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1
+```
+
+`prime256v1` in that list is the *key-exchange* curve, which the CA-key change does not touch; it
+stays for older clients.
+
 ### 11.2 Site configuration
 
 The configuration below ships as [`deploy/nginx/clara.conf`](deploy/nginx/clara.conf). Copy it to
