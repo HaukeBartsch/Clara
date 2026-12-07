@@ -53,6 +53,17 @@ $display = static function (array $field, string $value) use ($t): string {
 };
 
 /**
+ * The per-field history button (§8.3, REQ-UI-026), drawn as the history icon (app.css): who,
+ * when (UTC), old → new. It joins the
+ * field's control as the last addon of a Bootstrap input group where the control can hold one
+ * (REQ-UI-026), and stands beside the field otherwise; `$class` adds what that position needs.
+ */
+$historyButton = static fn (string $name, string $class = ''): string =>
+    '<button class="btn btn-sm btn-outline-secondary' . ($class !== '' ? ' ' . $class : '') . '" type="button" data-clara-history="'
+    . View::e($name) . '" aria-label="' . View::e($view->t('record.history.for', ['field' => $name]))
+    . '" title="' . View::e($view->t('record.history.title')) . '"><span class="clara-icon clara-icon-history" aria-hidden="true"></span></button>';
+
+/**
  * The attributes record.js reads for the advisory checks and the evaluator (§8.4). A field the
  * page shows without an input — read-only, calculated, the identifier — carries its value for
  * the evaluator in `data-clara-value`; it is already on the page as text.
@@ -84,7 +95,8 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
 ?>
 <?php foreach ($items as $item): ?>
     <?php if ($item['section'] !== ''): ?>
-        <h2 class="h6 border-bottom pb-1 mt-3 clara-section-header"><?= View::lines($item['section']) ?></h2>
+        <?php // A section header groups the fields below it (REQ-UI-025): one step under the page title (h4), with a rule. ?>
+        <h2 class="h5 fw-semibold border-bottom border-2 pb-1 mt-4 mb-3 clara-section-header"><?= View::lines($item['section']) ?></h2>
     <?php endif; ?>
 
     <?php if ($item['kind'] === 'matrix'): ?>
@@ -123,8 +135,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                                 <button class="btn btn-sm btn-link p-0 me-1 d-none" type="button" data-clara-reset><?= View::e($view->t('record.reset')) ?></button>
                             <?php endif; ?>
                             <?php if ($exists): ?>
-                                <button class="btn btn-sm btn-outline-secondary py-0" type="button" data-clara-history="<?= View::e($name) ?>"
-                                        aria-label="<?= View::e($view->t('record.history.for', ['field' => $name])) ?>">⟲</button>
+                                <?= $historyButton($name, 'py-0') ?>
                             <?php endif; ?>
                         </td>
                     </tr>
@@ -150,7 +161,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
         array_flip(array_merge([$name], $type === 'checkbox' ? DataEntry::valueNames($field) : [])))));
     ?>
     <?php if ($type === 'header'): ?>
-        <h2 class="h6 mt-3 clara-field-header"<?= $fieldAttrs($field) ?>><?= View::lines($label) ?></h2>
+        <h2 class="h5 fw-semibold mt-4 mb-2 clara-field-header"<?= $fieldAttrs($field) ?>><?= View::lines($label) ?></h2>
         <?php continue; ?>
     <?php endif; ?>
     <?php if ($type === 'description'): ?>
@@ -167,13 +178,11 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
         <?php if (!empty($transferAccess[$name])): ?>
             <div class="mb-3 clara-field clara-transfer">
                 <div class="form-label mb-1"><?= View::lines($label !== '' ? $label : $name) ?></div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="input-group input-group-sm w-auto">
                     <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"><?= View::e($view->t('record.transfer.button')) ?></button>
                     <?php if ($exists): ?>
-                        <!-- The button's runs (REQ-UI-091, REQ-API-193): when, who, and which target. -->
-                        <button class="btn btn-sm btn-outline-secondary py-0" type="button" data-clara-history="<?= View::e($name) ?>"
-                                aria-label="<?= View::e($view->t('record.history.for', ['field' => $name])) ?>"
-                                title="<?= View::e($view->t('record.history.title')) ?>">⟲</button>
+                        <?php // The button's runs (REQ-UI-091, REQ-API-193), joined to it as its addon. ?>
+                        <?= $historyButton($name) ?>
                     <?php endif; ?>
                 </div>
             </div>
@@ -192,6 +201,13 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
     <?php endif; ?>
 
     <?php $static = !$editable || $isIdentifier || $type === 'calculated' ? ($isIdentifier ? $record : $value) : null; ?>
+    <?php
+    // The history button joins a control that can hold an input-group addon — a text, date,
+    // dropdown or notes input and a calculated value (REQ-UI-026); radio and checkbox groups and
+    // read-only text cannot, and keep it beside the field. The identifier has no history button.
+    $hasHistory = $exists && !$isIdentifier;
+    $grouped = $hasHistory && ($type === 'calculated' || ($editable && !in_array($type, ['radio', 'yesno', 'checkbox'], true)));
+    ?>
     <div class="mb-3 clara-field<?= $error !== '' ? ' clara-field-invalid' : '' ?>"<?= $fieldAttrs($field, $static) ?>>
         <div class="d-flex align-items-start gap-2">
             <div class="flex-grow-1">
@@ -213,7 +229,9 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <?php endif; ?>
                 <?php elseif ($type === 'calculated'): ?>
                     <!-- Calculated (REQ-VAL-036): a read-only value, recomputed by the API on import. -->
+                    <?php if ($grouped): ?><div class="input-group input-group-sm"><?php endif; ?>
                     <output class="form-control form-control-sm bg-body-tertiary" id="<?= View::e($id) ?>"><?= $value === '' ? '<span class="text-body-secondary">—</span>' : View::e($value) ?></output>
+                    <?php if ($grouped): ?><?= $historyButton($name) ?></div><?php endif; ?>
                 <?php elseif (!$editable && $type === 'checkbox'): ?>
                     <!-- The checked boxes; every box carries its state for the evaluator (§8.4). -->
                     <div class="form-control-plaintext py-0 clara-value" id="<?= View::e($id) ?>">
@@ -229,6 +247,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                 <?php elseif (!$editable): ?>
                     <div class="form-control-plaintext py-0 clara-value<?= $type === 'notes' ? ' clara-notes' : '' ?>" id="<?= View::e($id) ?>"><?= $display($field, $value) ?></div>
                 <?php elseif ($type === 'dropdown'): ?>
+                    <?php if ($grouped): ?><div class="input-group input-group-sm"><?php endif; ?>
                     <select class="form-select form-select-sm" id="<?= View::e($id) ?>" name="value[<?= View::e($name) ?>]">
                         <option value=""></option>
                         <?php foreach ($item['choices'] as $choice): ?>
@@ -238,6 +257,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                             <option value="<?= View::e($value) ?>" selected><?= View::e($value) ?></option>
                         <?php endif; ?>
                     </select>
+                    <?php if ($grouped): ?><?= $historyButton($name) ?></div><?php endif; ?>
                 <?php elseif ($type === 'radio' || $type === 'yesno'): ?>
                     <!-- A yesno field is this pair with the fixed coding 1 = Yes, 0 = No (REQ-DB-043). -->
                     <div role="radiogroup" aria-labelledby="<?= View::e($id) ?>-label" class="d-flex flex-wrap gap-3">
@@ -265,11 +285,13 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                         <?php endforeach; ?>
                     </div>
                 <?php elseif ($type === 'notes'): ?>
+                    <?php if ($grouped): ?><div class="input-group input-group-sm"><?php endif; ?>
                     <!-- Multi-line free text (REQ-DB-044). The newline after the tag is the one a
                          parser drops, so a value that starts with a line break keeps it. -->
                     <textarea class="form-control form-control-sm<?= $error !== '' ? ' is-invalid' : '' ?>" id="<?= View::e($id) ?>"
                               name="value[<?= View::e($name) ?>]" rows="5">
 <?= View::e($value) ?></textarea>
+                    <?php if ($grouped): ?><?= $historyButton($name, 'align-self-start') ?></div><?php endif; ?>
                 <?php else: ?>
                     <?php
                     $vt = (string) ($field['validation_type'] ?? '');
@@ -288,8 +310,8 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                         $control = '';
                     }
                     ?>
-                    <?php if ($isDate): ?>
-                        <div class="input-group input-group-sm clara-date">
+                    <?php if ($isDate || $grouped): ?>
+                        <div class="input-group input-group-sm<?= $isDate ? ' clara-date' : '' ?>">
                     <?php endif; ?>
                     <input class="form-control form-control-sm<?= $error !== '' ? ' is-invalid' : '' ?>" type="<?= $control !== '' ? $control : 'text' ?>" id="<?= View::e($id) ?>"
                            name="value[<?= View::e($name) ?>]" value="<?= View::e($control !== '' ? (string) $entered : $value) ?>"<?= $control === '' ? ' inputmode="' . $mode . '"' : '' ?>
@@ -299,7 +321,10 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                         <?php // A date-only field cannot take a time, so its shortcut reads "Today"; only a datetime field's is "Now". ?>
                         <?php $nowKey = $vt === 'datetime' ? 'record.now' : 'record.today'; ?>
                         <button class="btn btn-outline-secondary d-none" type="button" data-clara-now><?= View::e($view->t($nowKey)) ?></button>
-                    </div>
+                    <?php endif; ?>
+                    <?php if ($grouped): ?><?= $historyButton($name) ?><?php endif; ?>
+                    <?php if ($isDate || $grouped): ?>
+                        </div>
                     <?php endif; ?>
                 <?php endif; ?>
 
@@ -316,11 +341,9 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                 <?php endif; ?>
                 <div class="small text-warning-emphasis d-none" data-clara-hint></div>
             </div>
-            <?php if ($exists && !$isIdentifier): ?>
-                <!-- Per-field history (§8.3, REQ-UI-026): who, when (UTC), old → new. -->
-                <button class="btn btn-sm btn-outline-secondary mt-4 py-0" type="button" data-clara-history="<?= View::e($name) ?>"
-                        aria-label="<?= View::e($view->t('record.history.for', ['field' => $name])) ?>"
-                        title="<?= View::e($view->t('record.history.title')) ?>">⟲</button>
+            <?php if ($hasHistory && !$grouped): ?>
+                <?php // Per-field history beside a control that holds no addon (§8.3, REQ-UI-026). ?>
+                <?= $historyButton($name, 'mt-4 py-0') ?>
             <?php endif; ?>
         </div>
     </div>

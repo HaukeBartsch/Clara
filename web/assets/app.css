@@ -1324,3 +1324,20 @@ svg.counter {
 .clara-local-login > summary {
   cursor: pointer;
 }
+
+/* Icons drawn as CSS masks over the text colour, so one SVG serves every theme and a button's
+   hover and disabled states recolour it like its text. The file sets the shape only. */
+.clara-icon {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  background-color: currentColor;
+  -webkit-mask: var(--clara-icon) center / contain no-repeat;
+  mask: var(--clara-icon) center / contain no-repeat;
+}
+
+/* The per-field history button (§8.3, REQ-UI-026). */
+.clara-icon-history {
+  --clara-icon: url("icons/history.svg");
+}

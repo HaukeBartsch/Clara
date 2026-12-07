@@ -973,6 +973,21 @@ describe('record view (§8, REQ-UI-025…027)', function (): void {
         assert_not_contains('data-clara-history=', $body, 'no history to show yet');
     });
 
+    it('joins the history button to a field control as its input-group addon (REQ-UI-026)', function (): void {
+        sign_in();
+        m5_queue();
+
+        $body = m5_get('/projects/3/records/8DISC001', ['event' => 'baseline_arm_1', 'instrument' => 'intake'])->body();
+
+        // A text input holds the button as the last addon of its input group…
+        assert_true(preg_match('#<div class="input-group input-group-sm">\s*<input[^>]*id="f-age"[^>]*>\s*'
+            . '<button class="btn btn-sm btn-outline-secondary" type="button" data-clara-history="age"#', $body) === 1,
+            'the age input and its history button share an input group');
+        // …a radio group cannot, so its button stands beside the field.
+        assert_contains('<button class="btn btn-sm btn-outline-secondary mt-4 py-0" type="button" data-clara-history="sex"', $body);
+        assert_not_contains('data-clara-history="record_id"', $body, 'the identifier has no history');
+    });
+
     it('offers the record actions by level: delete, group to project_admin, survey link', function (): void {
         sign_in();
         m5_queue('view_edit', 'development', true, rights: true);
