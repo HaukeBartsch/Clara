@@ -23,7 +23,12 @@ use Clara\View;
 <h1 class="h4 mb-1"><?= View::e($view->t('login.heading')) ?></h1>
 
 <?php if (($error ?? '') !== ''): ?>
-    <div class="alert alert-danger py-2 mt-3" role="alert"><?= View::e($error) ?></div>
+    <?php
+    // A message with a link ({link} in its text, e.g. an interrupted sign-in): the text is
+    // escaped piece by piece around it; a translation without {link} gets it at the end.
+    $errorParts = !empty($errorLink) ? explode('{link}', $error, 2) : [$error];
+    ?>
+    <div class="alert alert-danger py-2 mt-3" role="alert"><?= View::e($errorParts[0]) ?><?php if (!empty($errorLink)): ?><?= count($errorParts) === 1 ? ' ' : '' ?><a class="alert-link" href="<?= View::e($errorLink['href']) ?>"><?= View::e($errorLink['label']) ?></a><?= View::e($errorParts[1] ?? '') ?><?php endif; ?></div>
 <?php endif; ?>
 
 <?php if (!empty($sources)): ?>

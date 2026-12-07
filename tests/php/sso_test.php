@@ -255,6 +255,61 @@ describe('the sign-in that /sso/authorize sends a visitor to (REQ-AUTH-096)', fu
         assert_same('', Session::takeLoginNext(), 'the remembered path serves one sign-in only');
     });
 
+    it('offers the client\'s sign-out when the provider interrupts its sign-in', function (): void {
+        $config = sso_config([
+            'OAUTH2_1_ISSUER' => 'https://idp.example.org',
+            'OAUTH2_1_CLIENT_ID' => 'csms',
+            'OAUTH2_1_NAMES' => 'Hospital 1',
+        ]);
+        $next = '/sso/authorize?' . http_build_query(sso_authorize_query());
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/authorize?state=state-123',
+            'state' => 'state-123',
+            'code_verifier' => str_repeat('v', 64),
+            'nonce' => 'nonce-123',
+        ]);
+
+        Session::selectSourceName('Hospital 1');
+        router_for(http_request('GET', '/login', browser_headers(), [], ['next' => $next]), $config)->dispatch();
+
+        $back = router_for(
+            http_request('GET', '/auth/callback', browser_headers(), [], ['error' => 'server_error', 'state' => 'state-123']),
+            $config
+        )->dispatch();
+
+        assert_true(!Session::isAuthenticated());
+        assert_contains('The sign-in attempt was interrupted', $back->body());
+        assert_contains('href="' . SSO_REDIRECT . '?signout=1"', $back->body());
+        assert_contains('Please try again (<a class="alert-link" href="' . SSO_REDIRECT . '?signout=1">signout to retry</a>).', $back->body());
+        // "try again" on CLARA's own form still resumes the client's request
+        assert_contains(htmlspecialchars($next, ENT_QUOTES), $back->body());
+    });
+
+    it('offers CLARA\'s own sign-out for an interrupted sign-in of CLARA itself', function (): void {
+        $config = sso_config([
+            'OAUTH2_1_ISSUER' => 'https://idp.example.org',
+            'OAUTH2_1_CLIENT_ID' => 'csms',
+            'OAUTH2_1_NAMES' => 'Hospital 1',
+        ]);
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/authorize?state=state-123',
+            'state' => 'state-123',
+            'code_verifier' => str_repeat('v', 64),
+            'nonce' => 'nonce-123',
+        ]);
+
+        Session::selectSourceName('Hospital 1');
+        router_for(http_request('GET', '/login', browser_headers(), [], []), $config)->dispatch();
+
+        $back = router_for(
+            http_request('GET', '/auth/callback', browser_headers(), [], ['error' => 'server_error', 'state' => 'state-123']),
+            $config
+        )->dispatch();
+
+        assert_contains('Please try again (<a class="alert-link" href="/sso/logout">signout to retry</a>).', $back->body());
+        assert_true(!str_contains($back->body(), 'signout=1'));
+    });
+
     it('sends an already signed-in visitor of /login on to next', function (): void {
         sign_in();
         $response = router_for(http_request('GET', '/login', browser_headers(), [], ['next' => '/projects/4']))->dispatch();

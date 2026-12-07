@@ -191,8 +191,11 @@ final class LoginController extends Controller
             $this->logger->info('oauth provider reported an error', [
                 'error' => substr($response['error'], 0, 64),
             ]);
+            // Kept for the page: a client's sign-in request (Sequence K) still stands, so
+            // "try again" resumes it, and the client's sign-out link can be offered.
+            $this->rememberedNext = Session::takeLoginNext();
 
-            return $this->renderCredentials('', $this->i18n->t('login.failure.state_mismatch'));
+            return $this->renderCredentials('', $this->i18n->t('login.failure.state_mismatch'), true);
         }
 
         // Taken before the sign-in, which starts from an empty session (REQ-AUTH-096).
@@ -560,8 +563,20 @@ final class LoginController extends Controller
     }
 
     /** @param string $error a failure line to show above the form */
-    private function renderCredentials(string $email = '', string $error = ''): Response
+    private function renderCredentials(string $email = '', string $error = '', bool $interrupted = false): Response
     {
+        // An interrupted sign-in says so with a sign-out link to retry from: the client's own
+        // sign-out when a registered client asked for the sign-in (Sequence K), CLARA's
+        // otherwise, which leads back to the sign-in page.
+        $errorLink = null;
+        if ($interrupted) {
+            $error = $this->i18n->t('login.failure.interrupted');
+            $errorLink = [
+                'href' => $this->clientSignout() ?? '/sso/logout',
+                'label' => $this->i18n->t('login.failure.interrupted_link'),
+            ];
+        }
+
         $names = $this->auth->sourceNames();
         $selected = $this->selectedName();
         // Until a name is chosen the page offers the picker and nothing else (§2.2):
@@ -575,6 +590,7 @@ final class LoginController extends Controller
             'pageTitle' => $this->i18n->t('login.title'),
             'email' => $email,
             'error' => $error,
+            'errorLink' => $errorLink,
             // The picker appears only when there is a real choice to make.
             'sources' => count($names) > 1 ? $names : [],
             'selected' => $chosen ? $selected : '',
@@ -662,7 +678,34 @@ final class LoginController extends Controller
             return $this->renderPanel(Messages::loginFailure($this->i18n, $e, $this->request->ref(), $this->config->isDevelopment));
         }
 
-        return $this->renderCredentials($email, Messages::loginFailure($this->i18n, $e, $this->request->ref(), $this->config->isDevelopment));
+        return $this->renderCredentials(
+            $email,
+            Messages::loginFailure($this->i18n, $e, $this->request->ref(), $this->config->isDevelopment),
+            $e->code() === 'state_mismatch'
+        );
+    }
+
+    /**
+     * For an interrupted sign-in that a registered client asked for (Sequence K): the
+     * client's own sign-out, so the user can end what the client still holds and start
+     * over from there. The address is the client's registered redirect_uri with
+     * `signout=1` (FIONA's login_clara.php), never anything taken from the request.
+     *
+     */
+    private function clientSignout(): ?string
+    {
+        $next = $this->safeNext();
+        if (!str_starts_with($next, '/sso/authorize?')) {
+            return null;
+        }
+        parse_str((string) parse_url($next, PHP_URL_QUERY), $query);
+        $client = $this->config->ssoClient(is_string($query['client_id'] ?? null) ? $query['client_id'] : '');
+        if ($client === null) {
+            return null;
+        }
+        $base = explode('#', $client['redirect_uri'], 2)[0];
+
+        return $base . (str_contains($base, '?') ? '&' : '?') . 'signout=1';
     }
 
     /**
