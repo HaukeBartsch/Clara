@@ -134,7 +134,7 @@ $activeArm = (int) ($arms[0]['arm_num'] ?? 0);
                 <div class="clara-record-status" data-arm="<?= $num ?>" data-region="records" data-source="<?= View::e($statusUrl) ?>"
                      data-count-source="<?= View::e($countUrl) ?>" data-record-base="<?= View::e($recordBase) ?>" data-columns="<?= $columns ?>">
                     <div class="table-responsive">
-                        <table class="table table-sm table-bordered align-middle">
+                        <table class="table table-sm align-middle">
                             <thead>
                             <tr>
                                 <th scope="col" rowspan="2" class="align-bottom"><?= View::e($view->t('records.record')) ?></th>

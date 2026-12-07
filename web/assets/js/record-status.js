@@ -228,8 +228,9 @@ function build(region, rows, sortable, onRow) {
   const columns = columnsOf(skeleton)
   const base = region.dataset.recordBase
   const recordHeading = skeleton.tHead.rows[0].cells[0].textContent
-  // The vendored Bootstrap 5 theme condenses and borders the grid from the table classes.
-  const holder = el("div", { class: "clara-record-status-grid table-sm table-bordered" })
+  // The vendored Bootstrap 5 theme condenses the grid from the table class; rows are separated by
+  // their rules alone — no cell borders, no striping (app.css .clara-record-status-grid).
+  const holder = el("div", { class: "clara-record-status-grid table-sm" })
   region.replaceChildren(holder)
 
   return new Tabulator(holder, tabulatorOptions({
@@ -322,7 +323,45 @@ async function readRegion(source, shape, onRows) {
 // cadence into the rows it has already drawn; a row drawn later reads its count then. A line
 // under it counts the records loaded until the load ends: then sorting comes on, or the line
 // says the list is incomplete and offers the retry.
+// The record column's width, wide enough for the longest record ID taken so far. Tabulator's
+// fitData measures only the rows it renders when the grid is built — the first batch, and of that
+// only the rows in view — so a longer ID arriving later, or further down, would be cut off.
+// Measured with the font of the cells (the grid's own, before any row is drawn); the padding and
+// borders come from a drawn cell, or the table-sm cell's 5px a side when none is drawn yet.
+const CELL_EDGES_PX = 12
+
+function recordWidth() {
+  const context = document.createElement("canvas").getContext("2d")
+  let widest = 0
+
+  return {
+    take(rows, font) {
+      if (!context) return 0
+      context.font = font
+      for (const row of rows) widest = Math.max(widest, context.measureText(String(row.record_id)).width)
+
+      return widest
+    },
+  }
+}
+
+// Widens the record column to fit `rows` as well; never narrows it below what Tabulator chose
+// (the heading, with its sort arrow, may be the widest thing in it).
+function fitRecordColumn(table, fit, rows) {
+  const column = table.getColumn("record_id")
+  if (!column) return
+  const cell = column.getCells()[0]?.getElement()
+  const text = fit.take(rows, getComputedStyle(cell?.querySelector("a") || table.element).font)
+  const style = cell ? getComputedStyle(cell) : null
+  const edges = style
+    ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)
+    : CELL_EDGES_PX
+  const needed = Math.ceil(text + edges) + 2
+  if (needed > column.getWidth()) column.setWidth(needed)
+}
+
 function streamedGrid(region, rows, retry) {
+  const fit = recordWidth()
   let table = null
   let built = false
   let taken = 0
@@ -338,7 +377,8 @@ function streamedGrid(region, rows, retry) {
     settled = true
     if (outcome === "complete") {
       progress.remove()
-      table.updateColumnDefinition("record_id", { headerSort: true })
+      // The new definition rebuilds the column at Tabulator's own fit: widen it again.
+      table.updateColumnDefinition("record_id", { headerSort: true }).then(() => fitRecordColumn(table, fit, []))
       return
     }
     // The rows shown stay, under a line saying the list is incomplete (REQ-UI-074).
@@ -365,11 +405,14 @@ function streamedGrid(region, rows, retry) {
       if (!settled) region.appendChild(progress)
       table.on("tableBuilt", () => {
         built = true
+        fitRecordColumn(table, fit, rows.slice(0, taken))
         flush()
       })
     } else if (built && taken < rows.length) {
-      table.addData(rows.slice(taken))
+      const fresh = rows.slice(taken)
+      table.addData(fresh)
       taken = rows.length
+      fitRecordColumn(table, fit, fresh)
     }
     if (!built) return
     recounted()
