@@ -87,8 +87,16 @@ use Clara\View;
                 <?= $view->csrfField() ?>
                 <input type="hidden" name="next" value="<?= View::e($next ?? '/') ?>">
                 <input type="hidden" name="provider" value="<?= View::e((string) $provider['index']) ?>">
-                <button class="btn btn-outline-primary" type="submit">
-                    <?= View::e($view->t('login.provider.submit', ['provider' => (string) $provider['label']])) ?>
+                <button class="btn btn-outline-primary d-flex align-items-center justify-content-center gap-2" type="submit">
+                    <?php // A neutral padlock, drawn in currentColor so it follows the button in light and dark mode. ?>
+                    <svg class="flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <rect x="4.5" y="10.5" width="15" height="10.5" rx="2.25"/>
+                        <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
+                        <path d="M12 14.75v2.5"/>
+                    </svg>
+                    <span><?= View::e($view->t('login.provider.submit', ['provider' => (string) $provider['label']])) ?></span>
                 </button>
             </form>
         <?php endforeach; ?>

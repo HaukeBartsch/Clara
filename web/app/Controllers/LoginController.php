@@ -599,16 +599,9 @@ final class LoginController extends Controller
             // or a directory stands behind it (REQ-AUTH-065), and one button per provider
             // whose login needs a browser round trip (REQ-AUTH-066).
             'offersForm' => $chosen && $this->auth->offersCredentialForm($selected),
-            // Named on its button by the issuer's host: no variable carries a display
-            // name for a provider itself — the names in configuration are the source
-            // names it may answer to, which several sources can share (§2.9).
-            'providers' => array_map(
-                static fn (array $provider): array => [
-                    'index' => (int) $provider['index'],
-                    'label' => (string) (parse_url((string) $provider['issuer'], PHP_URL_HOST) ?: $provider['issuer']),
-                ],
-                $chosen ? $this->auth->oauthProvidersFor($selected) : []
-            ),
+            // Named on its button by its OAUTH2_n_NAMES (§2.9), the issuer's host only when
+            // it has none or two buttons would read the same.
+            'providers' => $this->providerButtons($chosen ? $this->auth->oauthProvidersFor($selected) : [], $selected),
             'next' => $this->safeNext(),
         ], [
             'titleKey' => 'login.title',
@@ -616,6 +609,43 @@ final class LoginController extends Controller
             // own, so this module is required, not an enhancement (DEV-UI-13, REQ-UI-045).
             'scripts' => ['/assets/js/login.js'],
         ]);
+    }
+
+    /**
+     * The provider buttons of the login page: each named after its OAUTH2_n_NAMES — the name
+     * the user chose when it is one of them, its first name otherwise — so the button reads
+     * "Sign in with Hospital 1" rather than an identity provider's host name. A provider
+     * without names, or one whose label another button already uses, is named by its issuer's
+     * host, which tells them apart.
+     *
+     * @param list<array<string, mixed>> $providers
+     * @return list<array{index: int, label: string}>
+     */
+    private function providerButtons(array $providers, string $selected): array
+    {
+        $host = static fn (array $p): string
+            => (string) (parse_url((string) $p['issuer'], PHP_URL_HOST) ?: $p['issuer']);
+        $named = static function (array $p) use ($selected, $host): string {
+            $names = is_array($p['names'] ?? null) ? $p['names'] : [];
+            if ($selected !== '' && in_array($selected, $names, true)) {
+                return $selected;
+            }
+
+            return is_string($names[0] ?? null) && $names[0] !== '' ? $names[0] : $host($p);
+        };
+
+        $labels = array_map($named, $providers);
+        $counts = array_count_values($labels);
+        $buttons = [];
+        foreach ($providers as $i => $provider) {
+            $label = $labels[$i];
+            if ($counts[$label] > 1 && $label !== $host($provider)) {
+                $label .= ' (' . $host($provider) . ')';
+            }
+            $buttons[] = ['index' => (int) $provider['index'], 'label' => $label];
+        }
+
+        return $buttons;
     }
 
     /**

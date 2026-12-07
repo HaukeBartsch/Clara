@@ -517,3 +517,34 @@ describe('a provider round trip that cannot start (§2.2)', function (): void {
         assert_same('', Session::selectedSourceName());
     });
 });
+
+describe('the provider buttons of the login page (§2.2)', function (): void {
+    it('names a provider by its OAUTH2_n_NAMES, with a padlock icon', function (): void {
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        $config = oauth_config(['OAUTH2_1_NAMES' => 'Hospital 1', 'LOCAL_LOGIN_NAMES' => 'Hospital 1, Local']);
+        Session::selectSourceName('Hospital 1');
+
+        $body = router_for(http_request('GET', '/login', browser_headers()), $config)->dispatch()->body();
+
+        assert_contains('<span>Sign in with Hospital 1</span>', $body);
+        assert_not_contains('Sign in with idp.example.org', $body);
+        assert_contains('stroke="currentColor"', $body);
+        assert_contains('aria-hidden="true"', $body);
+    });
+
+    it('tells two providers of one name apart by their hosts', function (): void {
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        $config = oauth_config([
+            'OAUTH2_1_NAMES' => 'Hospital 1',
+            'OAUTH2_2_ISSUER' => 'https://idp2.example.org',
+            'OAUTH2_2_CLIENT_ID' => 'csms',
+            'OAUTH2_2_NAMES' => 'Hospital 1',
+        ]);
+        Session::selectSourceName('Hospital 1');
+
+        $body = router_for(http_request('GET', '/login', browser_headers()), $config)->dispatch()->body();
+
+        assert_contains('Sign in with Hospital 1 (idp.example.org)', $body);
+        assert_contains('Sign in with Hospital 1 (idp2.example.org)', $body);
+    });
+});
