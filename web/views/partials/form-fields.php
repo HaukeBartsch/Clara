@@ -13,10 +13,13 @@
  * buttons), $identifier (the record-identifier field, shown read-only; '' for none),
  * $recordNaming ('auto' shows it as plain text, REQ-UI-052; default 'manual'), $record,
  * $prefill (stored values by field), $draft (a rejected submission's values, or null),
- * $errors (per-field reasons), $patterns (registry regexes), $formats (default date formats).
+ * $errors (per-field reasons), $patterns (registry regexes), $formats (default date formats),
+ * $piping (REQ-UI-093: the form's event, whether any event names this form — the survey page —
+ * and the display text of every reference outside the form, keyed `<event>|<value name>`).
  */
 
 use Clara\DataEntry;
+use Clara\Piping;
 use Clara\View;
 
 /** Translates a key in the interface language — a yesno field's labels (REQ-DB-043). */
@@ -32,6 +35,40 @@ $shown = static fn (string $name): string => $draft !== null && array_key_exists
  */
 $isChecked = static fn (string $box): bool => $draft !== null
     ? (string) ($draft[$box] ?? '') !== '' : (string) ($prefill[$box] ?? '') !== '';
+
+/**
+ * Piping (§8.2, REQ-UI-093). A reference with no event, or with the form's — any event on the
+ * survey page — names a field of this form when the form has it, the evaluator's rule (§8.4): it
+ * shows what the form shows, and form.js keeps it in step with the input. Anything else is the
+ * controller's: a stored value it read for the page, '' for none. A bracket that names no field
+ * stays as written (null), except an event-qualified one on the survey page, which knows only its
+ * own fields and shows the blank line for the rest (DEV-UI-30).
+ */
+$piping = ($piping ?? []) + ['event' => '', 'anyEvent' => true, 'outside' => []];
+$ownFields = [];
+foreach ($items as $pipeItem) {
+    foreach ($pipeItem['fields'] as $pipeField) {
+        $ownFields[(string) ($pipeField['field_name'] ?? '')] = $pipeField;
+    }
+}
+$ownValue = static fn (string $valueName): string => str_contains($valueName, DataEntry::CHOICE_SEPARATOR)
+    && isset($ownFields[substr($valueName, 0, (int) strrpos($valueName, DataEntry::CHOICE_SEPARATOR))])
+    ? ($isChecked($valueName) ? '1' : '')
+    : ($valueName === $identifier && $identifier !== '' ? (string) $record : $shown($valueName));
+$resolve = static function (?string $event, string $valueName) use ($piping, $ownFields, $ownValue, $t): ?string {
+    $own = Piping::fieldOf($ownFields, $valueName);
+    if ($own !== null && ($event === null || $piping['anyEvent'] || $event === $piping['event'])) {
+        return Piping::show($own, $valueName, $ownValue, $t);
+    }
+    $key = ($event ?? $piping['event']) . '|' . $valueName;
+    if (array_key_exists($key, $piping['outside'])) {
+        return (string) $piping['outside'][$key];
+    }
+
+    return $piping['anyEvent'] && $event !== null ? '' : null;
+};
+/** A field text as HTML, its references piped (REQ-UI-093). */
+$pipe = static fn (string $text): string => Piping::html($text, $resolve);
 
 /**
  * The display text of a stored value: a choice's label (with its code), anything else the
@@ -75,7 +112,8 @@ $requiredMark = static fn (array $field): string => !empty($field['required'])
 
 /** A label as one line of plain text, for messages that name the field (§3.9) and matrix radios. */
 $plainLabel = static fn (array $field): string =>
-    trim((string) preg_replace('/\s+/u', ' ', (string) ($field['field_label'] ?? ''))) ?: (string) ($field['field_name'] ?? '');
+    trim((string) preg_replace('/\s+/u', ' ', Piping::plain((string) ($field['field_label'] ?? ''), $resolve)))
+        ?: (string) ($field['field_name'] ?? '');
 
 /**
  * The attributes record.js reads for the advisory checks and the evaluator (§8.4). A field the
@@ -112,7 +150,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
 <?php foreach ($items as $item): ?>
     <?php if ($item['section'] !== ''): ?>
         <?php // A section header groups the fields below it (REQ-UI-025): one step under the page title (h4), with a rule. ?>
-        <h2 class="h5 fw-semibold border-bottom border-2 pb-1 mt-4 mb-3 clara-section-header"><?= View::lines($item['section']) ?></h2>
+        <h2 class="h5 fw-semibold border-bottom border-2 pb-1 mt-4 mb-3 clara-section-header"><?= $pipe($item['section']) ?></h2>
     <?php endif; ?>
 
     <?php if ($item['kind'] === 'matrix'): ?>
@@ -139,7 +177,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     ?>
                     <tr<?= $fieldAttrs($field, $rowEditable ? null : $value) ?>>
                         <th scope="row" class="fw-normal">
-                            <?= View::lines($field['field_label'] ?? $name) ?><?= $requiredMark($field) ?>
+                            <?= $pipe((string) ($field['field_label'] ?? $name)) ?><?= $requiredMark($field) ?>
                             <?php if ($rowError): ?><div class="text-danger small" id="f-<?= View::e($name) ?>-error" data-clara-error><?= View::e($errors[$name]) ?></div><?php endif; ?>
                         </th>
                         <?php foreach ($item['choices'] as $choice): ?>
@@ -190,12 +228,12 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
     $invalid = $error !== '' ? ' aria-invalid="true"' : '';
     ?>
     <?php if ($type === 'header'): ?>
-        <h2 class="h5 fw-semibold mt-4 mb-2 clara-field-header"<?= $fieldAttrs($field) ?>><?= View::lines($label) ?></h2>
+        <h2 class="h5 fw-semibold mt-4 mb-2 clara-field-header"<?= $fieldAttrs($field) ?>><?= $pipe($label) ?></h2>
         <?php continue; ?>
     <?php endif; ?>
     <?php if ($type === 'description'): ?>
-        <p class="clara-field-description"<?= $fieldAttrs($field) ?>><?= View::lines($label) ?>
-            <?php if (($field['field_note'] ?? '') !== ''): ?><span class="d-block form-text"><?= View::lines($field['field_note']) ?></span><?php endif; ?></p>
+        <p class="clara-field-description"<?= $fieldAttrs($field) ?>><?= $pipe($label) ?>
+            <?php if (($field['field_note'] ?? '') !== ''): ?><span class="d-block form-text"><?= $pipe((string) $field['field_note']) ?></span><?php endif; ?></p>
         <?php continue; ?>
     <?php endif; ?>
     <?php if ($type === 'transfer'): ?>
@@ -206,7 +244,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                the button joins it by id, so no transfer control nests in the save form. */ ?>
         <?php if (!empty($transferAccess[$name])): ?>
             <div class="mb-3 clara-field clara-transfer">
-                <div class="form-label mb-1"><?= View::lines($label !== '' ? $label : $name) ?></div>
+                <div class="form-label mb-1"><?= $pipe($label !== '' ? $label : $name) ?></div>
                 <div class="input-group input-group-sm w-auto">
                     <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"><?= View::e($view->t('record.transfer.button')) ?></button>
                     <?php if ($exists): ?>
@@ -220,7 +258,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                    disabled. A disabled button gets no pointer events, so the tooltip sits on a
                    focusable wrapper. No form attribute — there is nothing to submit. */ ?>
             <div class="mb-3 clara-field clara-transfer">
-                <div class="form-label mb-1"><?= View::lines($label !== '' ? $label : $name) ?></div>
+                <div class="form-label mb-1"><?= $pipe($label !== '' ? $label : $name) ?></div>
                 <span class="d-inline-block" tabindex="0" title="<?= View::e($view->t('record.transfer.unsaved')) ?>">
                     <button class="btn btn-sm btn-primary" type="button" disabled aria-disabled="true"><?= View::e($view->t('record.transfer.button')) ?></button>
                 </span>
@@ -241,9 +279,9 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
         <div class="d-flex align-items-start gap-2">
             <div class="flex-grow-1">
                 <?php if (in_array($type, ['radio', 'yesno', 'checkbox'], true) && $editable && !$isIdentifier): ?>
-                    <div class="form-label mb-1" id="<?= View::e($id) ?>-label"><?= View::lines($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?></div>
+                    <div class="form-label mb-1" id="<?= View::e($id) ?>-label"><?= $pipe($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?></div>
                 <?php else: ?>
-                    <label class="form-label mb-1" for="<?= View::e($id) ?>"><?= View::lines($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?><?php if ($canEdit && !$editable): ?>
+                    <label class="form-label mb-1" for="<?= View::e($id) ?>"><?= $pipe($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?><?php if ($canEdit && !$editable): ?>
                         <span class="badge text-bg-light border ms-1 clara-readonly"><?= View::e($view->t('record.readonly')) ?></span><?php endif; ?></label>
                 <?php endif; ?>
 
@@ -363,7 +401,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <?php endforeach; ?>
                 <?php endif; ?>
                 <?php if ($hasNote): ?>
-                    <div class="form-text" id="<?= View::e($id) ?>-note"><?= View::lines($field['field_note']) ?></div>
+                    <div class="form-text" id="<?= View::e($id) ?>-note"><?= $pipe((string) $field['field_note']) ?></div>
                 <?php endif; ?>
                 <?php if ($error !== ''): ?>
                     <div class="text-danger small" id="<?= View::e($id) ?>-error" data-clara-error><?= View::e($error) ?></div>

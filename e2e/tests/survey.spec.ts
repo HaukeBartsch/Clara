@@ -51,7 +51,8 @@ test.describe("public survey page (M6)", () => {
       { field_name: "age", field_type: "text", validation_type: "integer", field_label: "Age" },
     ] })
     await admin(request, "POST", `${base}/instruments/${survey.id}/fields`,
-      { field_name: "why", field_type: "text", field_label: "Why not?", branching_logic: '[baseline_arm_1][happy] = "2"' })
+      { field_name: "why", field_type: "text", field_label: "Why not, at [age] (record [baseline_arm_1][record_id])?",
+        branching_logic: '[baseline_arm_1][happy] = "2"' })
     const { token } = await admin(request, "PUT", `${base}/users/1`, { role: null })
     const imported = await request.post(`${API_URL}/api/`, { form: {
       token, content: "record", format: "json",
@@ -105,6 +106,10 @@ test.describe("public survey page (M6)", () => {
     await respondent.getByLabel("No, not really").check()
     await respondent.fill("#f-why", "the coffee")
     await respondent.fill("#f-age", "41")
+    // Piping (REQ-UI-093, DEV-UI-30): the label follows this form's answer as it is typed; a field
+    // outside the survey shows the blank line, since a link reads no stored value.
+    await expect(why.locator('.clara-piped[data-clara-pipe-field="age"]')).toHaveText("41")
+    await expect(why.locator('.clara-piped[data-clara-pipe-field="record_id"]')).toHaveText("______")
     await respondent.locator(".clara-survey-form button[type=submit]").click()
     await expect(respondent.locator(".clara-survey-done")).toBeVisible()
 

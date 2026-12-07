@@ -38,6 +38,8 @@ final class SurveyController extends Controller
     private const JS_KEYS = [
         'record.hint.integer', 'record.hint.float', 'record.hint.min', 'record.hint.max',
         'record.hint.format', 'record.hint.pattern', 'record.required_missing',
+        // Piping (REQ-UI-093): how a box and a yes/no answer read in a field text.
+        'record.pipe.checked', 'record.pipe.unchecked', 'record.yes', 'record.no',
     ];
 
     /** Default input formats when a date field names none (Data_Validation_Design §4.1). */
@@ -183,6 +185,8 @@ final class SurveyController extends Controller
             'formNote' => $note,
             'patterns' => [],
             'formats' => self::DEFAULT_FORMATS,
+            // Piping (REQ-UI-093, DEV-UI-30): only this form's answers — a link reads no stored value.
+            'piping' => ['event' => '', 'anyEvent' => true, 'outside' => []],
             'clientContext' => ['event' => '', 'anyEvent' => true, 'values' => (object) []],
         ], [
             'scripts' => ['/assets/app.js', '/assets/js/survey.js'],

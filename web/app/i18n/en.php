@@ -1388,6 +1388,8 @@ return [
     'record.today' => 'Today',
     'record.readonly' => 'read-only',
     'record.required' => 'required',
+    'record.pipe.checked' => 'Checked',
+    'record.pipe.unchecked' => 'Unchecked',
     'record.yes' => 'Yes',
     'record.no' => 'No',
     'record.save' => 'Save',

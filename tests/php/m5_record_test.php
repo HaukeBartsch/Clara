@@ -776,6 +776,33 @@ describe('record view (§8, REQ-UI-025…027)', function (): void {
     });
 
 
+    it('pipes the values its field texts name, from the form and from the stored record (REQ-UI-093)', function (): void {
+        sign_in();
+        m5_queue(history: m5_history([
+            m5_entry('update', 'baseline_arm_1', ['age' => ['41', '42']]),
+            m5_entry('create', 'baseline_arm_1', ['record_id' => [null, '8DISC001'], 'age' => [null, '41'], 'sex' => [null, '2'], 'score' => [null, '17']]),
+        ]));
+        $fields = m5_fields();
+        $fields[4]['field_label'] = "Notes on <i>[sex]</i>, age [age], score [baseline_arm_1][score]";
+        $fields[4]['field_note'] = 'Weight [kg]; at follow-up [follow_up_arm_1][sex]';
+        $fields[4]['section_header'] = 'Visit of [record_id]';
+        $GLOBALS['api_routes']['/api/v1/projects/3/instruments/7/fields'] = [];
+        api_route('/api/v1/projects/3/instruments/7/fields', $fields);
+
+        $body = m5_get('/projects/3/records/8DISC001', ['event' => 'baseline_arm_1', 'instrument' => 'intake'])->body();
+
+        // A field of this form: what the form shows, a choice by its label, kept live by form.js.
+        assert_contains('Notes on &lt;i&gt;<span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="sex">Female</span>&lt;/i&gt;', $body);
+        assert_contains('<span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="age">42</span>', $body);
+        // Another instrument, read with the page; an event the record has not reached: the blank line.
+        assert_contains('<span class="clara-piped" data-clara-pipe-event="baseline_arm_1" data-clara-pipe-field="score">17</span>', $body);
+        assert_contains('<span class="clara-piped" data-clara-pipe-event="follow_up_arm_1" data-clara-pipe-field="sex">______</span>', $body);
+        // The identifier reads as the record's name; a bracket naming no field stays as written.
+        assert_contains('Visit of <span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="record_id">8DISC001</span>', $body);
+        assert_contains('Weight [kg]; at follow-up', $body);
+        assert_same(1, data_api_calls('content=metadata'), 'one dictionary read serves branching and piping');
+    });
+
     it('renders the form prefilled from the history, read newest-first (§8.3)', function (): void {
         sign_in();
         m5_queue();

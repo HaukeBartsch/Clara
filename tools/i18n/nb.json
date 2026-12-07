@@ -1114,6 +1114,8 @@
     "record.today": "I dag",
     "record.readonly": "skrivebeskyttet",
     "record.required": "påkrevd",
+    "record.pipe.checked": "Avkrysset",
+    "record.pipe.unchecked": "Ikke avkrysset",
     "record.yes": "Ja",
     "record.no": "Nei",
     "record.save": "Lagre",

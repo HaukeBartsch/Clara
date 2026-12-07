@@ -25,6 +25,8 @@
 //    each field by its label, as a link to it, and takes focus (§3.9, REQ-UI-092).
 // 4. Small things: clearing a radio, the browser timezone for date values (GD-16), and the
 //    "now" shortcut beside a date/date-time field (REQ-UI-072).
+// 5. Piping (REQ-UI-093, §8.2): a reference in a field text that names a field of this form
+//    follows its input. The server rendered every reference; only these change on the page.
 
 import { compileBranching } from "./branching.js"
 import { el, t } from "../app.js"
@@ -297,4 +299,58 @@ export function fillTimezone(form) {
   } catch (error) {
     zone.value = "" // the API falls back to APP_TIMEZONE (REQ-VAL-041)
   }
+}
+
+// --- 5. piping ---
+
+const BLANK = "______" // an empty value in a field text (REQ-UI-093), the same in every language
+
+// A choice's label from the field's `code$label##…` choices, or null when the code is none of them.
+const choiceLabel = (encoded, code) => {
+  const pair = (encoded || "").split("##").find((entry) => entry.slice(0, entry.indexOf("$")) === code && entry.includes("$"))
+  return pair === undefined ? null : pair.slice(pair.indexOf("$") + 1)
+}
+
+// How a value reads in a text — the mirror of Piping::show: a box as checked or unchecked, a
+// whole checkbox as the labels of its checked boxes, yes/no in the interface language, a choice
+// as its label, anything else as entered.
+const pipedText = (form, wrapper, box) => {
+  if (box) return t(boxValue(box) === "1" ? "record.pipe.checked" : "record.pipe.unchecked")
+  if (wrapper.dataset.claraType === "checkbox") {
+    return [...wrapper.querySelectorAll("[data-clara-choice]")]
+      .filter((each) => boxValue(each) === "1")
+      .map((each) => choiceLabel(each.dataset.claraChoices, "1") ?? "")
+      .join(", ")
+  }
+  const value = fieldValue(form, wrapper)
+  if (value === "") return ""
+  if (wrapper.dataset.claraType === "yesno" && (value === "1" || value === "0")) return t(value === "1" ? "record.yes" : "record.no")
+  return choiceLabel(wrapper.dataset.claraChoices, value) ?? value
+}
+
+export function wirePiping(form, context) {
+  const fields = new Map([...form.querySelectorAll("[data-clara-field]")].map((wrapper) => [wrapper.dataset.claraField, wrapper]))
+  const boxes = new Map([...form.querySelectorAll("[data-clara-choice]")].map((box) => [box.dataset.claraChoice, box]))
+  // The evaluator's rule (§8.4): no event, or this form's — any event on the survey page.
+  const onForm = (event) => context.anyEvent || (event || context.event) === context.event
+
+  const live = [...form.querySelectorAll("[data-clara-pipe-field]")]
+    .map((span) => {
+      const name = span.dataset.claraPipeField
+      if (!onForm(span.dataset.claraPipeEvent)) return null
+      if (boxes.has(name)) return { span, wrapper: boxes.get(name).closest("[data-clara-field]"), box: boxes.get(name) }
+      return fields.has(name) ? { span, wrapper: fields.get(name), box: null } : null
+    })
+    .filter((entry) => entry !== null && entry.wrapper !== null)
+  if (live.length === 0) return
+
+  // Only after an edit: until then the server's text stands — a stored date keeps its offset.
+  const update = () => {
+    for (const { span, wrapper, box } of live) {
+      const text = pipedText(form, wrapper, box) || BLANK
+      if (span.textContent !== text) span.textContent = text
+    }
+  }
+  form.addEventListener("input", update)
+  form.addEventListener("change", update)
 }

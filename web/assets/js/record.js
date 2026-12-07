@@ -10,7 +10,7 @@
 // The record's instrument table above the form (§8.1, REQ-UI-082) is plain links and needs no
 // script; form.js hides the open event's markers whose instrument branching is false.
 
-import { fillTimezone, readContext, wireBranching, wireDateNow, wireHints, wireRadioReset, wireRequired } from "./form.js"
+import { fillTimezone, readContext, wireBranching, wireDateNow, wireHints, wirePiping, wireRadioReset, wireRequired } from "./form.js"
 import { el, fetchJson, ready, t } from "../app.js"
 
 // --- 1. per-field history ---
@@ -125,5 +125,6 @@ ready(() => {
   wireRequired(form)
   wireRadioReset(form)
   wireDateNow(form)
+  wirePiping(form, readContext())
   wireHistory(form)
 })

@@ -36,6 +36,7 @@ use Clara\ApiException;
 use Clara\DataEntry;
 use Clara\Navigation;
 use Clara\Permissions;
+use Clara\Piping;
 use Clara\Response;
 
 final class RecordController extends DataEntryController
@@ -62,6 +63,8 @@ final class RecordController extends DataEntryController
         'record.hint.integer', 'record.hint.float', 'record.hint.min', 'record.hint.max',
         'record.hint.format', 'record.hint.pattern', 'record.hint.choice',
         'record.required_missing', 'record.save_anyway',
+        // Piping (REQ-UI-093): how a box and a yes/no answer read in a field text.
+        'record.pipe.checked', 'record.pipe.unchecked', 'record.yes', 'record.no',
     ];
 
     /** GET /projects/{id}/records/{record} — the record view on one (event, instrument). */
@@ -148,8 +151,12 @@ final class RecordController extends DataEntryController
      * own fields carry both in their markup. When the dictionary cannot be read, nothing is
      * announced: an unchecked box reads as empty and a label compares as plain text.
      *
+     * The same read tells piping (§8.2, REQ-UI-093) which referenced names are fields — `fields`,
+     * the definition of each field a key names, itself or one of its boxes. Unread, no reference
+     * outside the form is piped: its text stays as written.
+     *
      * @param list<string> $keys `<event>|<field>` references
-     * @return array{boxes: list<string>, choices: array<string, string>} by field name
+     * @return array{boxes: list<string>, choices: array<string, string>, fields: array<string, array<string, mixed>>} by field name
      */
     private function referenceDictionary(int $projectId, array $keys): array
     {
@@ -158,23 +165,28 @@ final class RecordController extends DataEntryController
             $names[substr($key, (int) strpos($key, '|') + 1)] = true;
         }
         if ($names === []) {
-            return ['boxes' => [], 'choices' => []];
+            return ['boxes' => [], 'choices' => [], 'fields' => []];
         }
         try {
             $rows = $this->dataCall($projectId, ['content' => 'metadata']);
         } catch (ApiException $e) {
             $this->logger->info('metadata for outside references unavailable', ['code' => $e->code()]);
 
-            return ['boxes' => [], 'choices' => []];
+            return ['boxes' => [], 'choices' => [], 'fields' => []];
         }
         $boxes = [];
         $choices = [];
+        $fields = [];
         foreach (SurveyController::fieldsFromMetadata($rows) as $field) {
             $name = (string) ($field['field_name'] ?? '');
+            if (isset($names[$name])) {
+                $fields[$name] = $field;
+            }
             if (($field['field_type'] ?? '') === 'checkbox') {
                 foreach (DataEntry::valueNames($field) as $box) {
                     if (isset($names[$box])) {
                         $boxes[] = $box;
+                        $fields[$name] = $field;
                     }
                 }
             } elseif (isset($names[$name]) && ($field['choices'] ?? '') !== '') {
@@ -182,7 +194,7 @@ final class RecordController extends DataEntryController
             }
         }
 
-        return ['boxes' => $boxes, 'choices' => $choices];
+        return ['boxes' => $boxes, 'choices' => $choices, 'fields' => $fields];
     }
 
     // --- writes -------------------------------------------------------------------------
@@ -573,7 +585,51 @@ final class RecordController extends DataEntryController
         foreach ($event['instruments'] ?? [] as $candidate) {
             $refs = array_merge($refs, DataEntry::references((string) ($candidate['branching_logic'] ?? ''), $uen));
         }
-        $values = $exists ? $this->currentValues($projectId, $record, array_values(array_unique(array_merge($own, $refs)))) : [];
+        $outside = array_values(array_filter(array_unique($refs), static fn (string $key): bool => !isset($ownNames[$key])));
+
+        // Piping (§8.2, REQ-UI-093): the references in this form's field texts. One with no event,
+        // or with this event, that names a field of the form is the form's own — the page shows
+        // it from the inputs. Every other one is read here with the page.
+        $formFields = [];
+        foreach ($fields as $field) {
+            $formFields[(string) ($field['field_name'] ?? '')] = $field;
+        }
+        $pipeKeys = [];
+        foreach ($fields as $field) {
+            foreach (Piping::texts($field) as $text) {
+                foreach (Piping::references($text) as $ref) {
+                    $atEvent = $ref['event'] ?? $uen;
+                    if ($atEvent !== $uen || Piping::fieldOf($formFields, $ref['field']) === null) {
+                        $pipeKeys[$atEvent . '|' . $ref['field']] = true;
+                    }
+                }
+            }
+        }
+        $dictionary = $this->referenceDictionary($projectId, array_merge($outside, array_keys($pipeKeys)));
+        // A whole checkbox reads as its checked boxes, so its boxes are what is read.
+        $pipeReads = [];
+        foreach (array_keys($pipeKeys) as $key) {
+            [$atEvent, $valueName] = explode('|', $key, 2);
+            $field = Piping::fieldOf($dictionary['fields'], $valueName);
+            if ($field === null) {
+                continue; // names no field: the text keeps it as written
+            }
+            foreach ($valueName === ($field['field_name'] ?? '') ? DataEntry::valueNames($field) : [$valueName] as $read) {
+                $pipeReads[] = $atEvent . '|' . $read;
+            }
+        }
+        $values = $exists ? $this->currentValues($projectId, $record,
+            array_values(array_unique(array_merge($own, $refs, $pipeReads)))) : [];
+        $pipedOutside = [];
+        foreach (array_keys($pipeKeys) as $key) {
+            [$atEvent, $valueName] = explode('|', $key, 2);
+            $field = Piping::fieldOf($dictionary['fields'], $valueName);
+            if ($field !== null) {
+                $pipedOutside[$key] = Piping::show($field, $valueName,
+                    static fn (string $name): string => (string) ($values[$atEvent . '|' . $name] ?? ''),
+                    fn (string $k): string => $this->i18n->t($k));
+            }
+        }
 
         $prefill = [];
         foreach ($fields as $field) {
@@ -584,17 +640,11 @@ final class RecordController extends DataEntryController
         // The form's own fields at this event are read from its inputs; the context carries
         // the rest — first instances everywhere else (REQ-VAL-045).
         $context = [];
-        $outside = [];
-        foreach (array_unique($refs) as $key) {
-            if (isset($ownNames[$key])) {
-                continue;
-            }
-            $outside[] = $key;
+        foreach ($outside as $key) {
             if (isset($values[$key])) {
                 $context[$key] = $values[$key];
             }
         }
-        $dictionary = $this->referenceDictionary($projectId, $outside);
 
         $analysis = $mode === 'analysis';
         // Entry is decided on the selected pair, not on the arm (REQ-AUTH-069).
@@ -710,6 +760,8 @@ final class RecordController extends DataEntryController
             'groups' => $permissions->projectAdmin && $exists ? self::listOf($this->api->get($base . '/data-access-groups')) : null,
             'patterns' => $this->patternsFor($fields),
             'formats' => self::DEFAULT_FORMATS,
+            // Piping (REQ-UI-093): the display text of every reference outside the form.
+            'piping' => ['event' => $uen, 'anyEvent' => false, 'outside' => $pipedOutside],
             'clientContext' => ['event' => $uen, 'values' => (object) $context,
                 'boxes' => $dictionary['boxes'], 'choices' => (object) $dictionary['choices']],
             // The record view belongs to the Record Status Dashboard's entry of the left panel.

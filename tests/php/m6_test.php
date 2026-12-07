@@ -601,6 +601,23 @@ describe('public survey page (§8.8, REQ-UI-028)', function (): void {
         assert_contains('unknown event', $body, 'the reason is on screen, not only in the log');
     });
 
+    it('pipes only its own answers into field texts, blank for the rest (REQ-UI-093, DEV-UI-30)', function (): void {
+        queue_shell();
+        api_route('data:content=metadata', [
+            m6_meta('happy', 'radio', ['select_choices_or_calculations' => '1, Yes | 2, No']),
+            m6_meta('why', 'text', ['field_label' => 'Why [happy]? Before: [baseline_arm_1][mood], weight [kg]']),
+        ]);
+
+        $body = m6_get(M6_LINK)->body();
+
+        // Its own field: blank until answered, then kept live by form.js — never prefilled.
+        assert_contains('Why <span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="happy">______</span>?', $body);
+        // A field outside the form: the link reads no stored value, so the blank line.
+        assert_contains('<span class="clara-piped" data-clara-pipe-event="baseline_arm_1" data-clara-pipe-field="mood">______</span>', $body);
+        assert_contains('weight [kg]', $body, 'a bracket naming no field of the form stays as written');
+        assert_contains('"record.pipe.checked":', $body, 'the live update has its strings');
+    });
+
     it('renders a checkbox as its boxes and keeps a refused box\'s reason beside them (REQ-DB-042)', function (): void {
         resetApi();
         queue_shell();
