@@ -139,7 +139,7 @@ $activeArm = (int) ($arms[0]['arm_num'] ?? 0);
                             <tr>
                                 <th scope="col" rowspan="2" class="align-bottom"><?= View::e($view->t('records.record')) ?></th>
                                 <?php foreach ($events as $event): ?>
-                                    <th scope="colgroup" colspan="<?= count($event['instruments']) ?>" class="text-center"
+                                    <th scope="colgroup" colspan="<?= count($event['instruments']) ?>"
                                         title="<?= View::e($event['unique_event_name']) ?>"><?= View::e($event['event_name']) ?></th>
                                 <?php endforeach; ?>
                             </tr>
@@ -149,7 +149,7 @@ $activeArm = (int) ($arms[0]['arm_num'] ?? 0);
                                         <!-- data-col keys the cell record-status.js puts under this header; a
                                              repeating instrument's column also says so, and whether "+" is
                                              offered in it (REQ-UI-055). -->
-                                        <th scope="col" class="small text-center clara-status-col"
+                                        <th scope="col" class="small clara-status-col"
                                             data-col="<?= View::e($event['unique_event_name'] . '|' . $instrument['name']) ?>"
                                             data-event="<?= View::e($event['unique_event_name']) ?>"
                                             data-event-label="<?= View::e($event['event_name']) ?>"

@@ -833,18 +833,19 @@ svg.counter {
   padding: 0.125rem 0.1875rem;
 }
 
-/* In the dashboard's virtually rendered grid every row keeps one height: a repeating cell's
-   dots stay on one line, and the column is as wide as the most a cell can show — five
-   indicators, "+k" with a three-digit k, and "+" — so a row that only renders while scrolling
-   is never clipped (record-status.js). */
 /* The dashboard's rows are told apart by their rules, not by colour: the vendored Tabulator theme
    stripes every grid, which here would compete with the state colours of the markers. */
 .clara-record-status-grid .tabulator-row.tabulator-row-even {
   background-color: var(--bs-body-bg);
 }
 
+/* In the dashboard's virtually rendered grid every row keeps one height: a repeating cell's
+   dots stay on one line, and the column is as wide as the most a cell can show — five
+   indicators, "+k" with a three-digit k, and "+" — so a row that only renders while scrolling
+   is never clipped (record-status.js). Like every cell of the grid, they start at its left edge. */
 .clara-record-status-grid .clara-instances {
   flex-wrap: nowrap;
+  justify-content: flex-start;
   min-width: 12.5rem;
 }
 

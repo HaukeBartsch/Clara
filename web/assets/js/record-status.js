@@ -179,7 +179,8 @@ const stateColumn = (base, column) => ({
   field: column.key,
   titleFormatter: headerOf(column),
   headerSort: false,
-  hozAlign: "center",
+  // Markers start at the cell's left edge, under the left-aligned heading.
+  hozAlign: "left",
   formatter: (cell) => {
     const row = cell.getData()
     const state = stateOf(row, column)
