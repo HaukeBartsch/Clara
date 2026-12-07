@@ -80,6 +80,22 @@ func (h *Handler) oauthEndSession(w http.ResponseWriter, r *http.Request) {
 		errForbidden(w)
 		return
 	}
+	h.answerEndSession(w, r)
+}
+
+// oauthRetryEndSession implements POST /api/v1/auth/oauth/retry-end-session (REQ-API-192):
+// the same address for a browser whose sign-in through the provider was interrupted, so no
+// CLARA session — and no acting user — exists to sign out. The provider may still hold its
+// own sign-in, and a retry would meet it again; this lets the login page send the browser
+// through the provider's sign-out first. Pre-authentication (service token only): the
+// answer is a public endpoint, the client id and a fresh state, and nothing is stored.
+func (h *Handler) oauthRetryEndSession(w http.ResponseWriter, r *http.Request) {
+	h.answerEndSession(w, r)
+}
+
+// answerEndSession is the shared body of both: the provider's end_session_endpoint with
+// CLARA's client id, return address and a fresh state (§2.14 L1 step 1).
+func (h *Handler) answerEndSession(w http.ResponseWriter, r *http.Request) {
 	if !h.Cfg.OIDCSingleSignOut {
 		errSingleSignOutDisabled(w)
 		return

@@ -400,6 +400,11 @@ final class Router
         // `oidc_logout_state` and chooses a line for the login page (REQ-UI-088).
         ['method' => 'GET', 'pattern' => '/auth/logged-out', 'controller' => Controllers\LoginController::class,
             'handler' => 'loggedOut', 'guard' => 'public'],
+        // The retry link of an interrupted provider sign-in: through the provider's sign-out,
+        // then back (REQ-UI-090). It acts only on what this browser's interrupted sign-in left
+        // in its session, so a page elsewhere that links here signs nobody out.
+        ['method' => 'GET', 'pattern' => '/auth/retry-signout', 'controller' => Controllers\LoginController::class,
+            'handler' => 'retrySignout', 'guard' => 'public'],
         // The provider's server posts its logout token here (one segment per provider,
         // OAUTH2_N_BACKCHANNEL_LOGOUT_PATH). No browser, no cookie, no CSRF token — the signed
         // token is the credential (DEV-TECH-4) — and every other method is 405. With single

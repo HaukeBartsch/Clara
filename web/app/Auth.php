@@ -705,9 +705,39 @@ final class Auth
     }
 
     /** Consume a provider error callback without contacting the API. */
-    public function cancelOauth(string $state): void
+    /** Consumes the round trip; answers its provider when the state matched, else 0. */
+    public function cancelOauth(string $state): int
     {
-        $this->oauth->cancel($state);
+        return $this->oauth->cancel($state);
+    }
+
+    /**
+     * The provider's sign-out address for a browser whose sign-in there was interrupted
+     * (REQ-API-192): no CLARA session exists, so the call is pre-authentication. Answers
+     * ['url' => …, 'state' => …], or null when single sign-out is off or the address could
+     * not be built.
+     *
+     * @return array{url: string, state: string}|null
+     */
+    public function retryEndSession(int $provider): ?array
+    {
+        if (!$this->config->oidcSingleSignOut || $provider <= 0) {
+            return null;
+        }
+        try {
+            $answer = $this->api->post('/api/v1/auth/oauth/retry-end-session', ['provider' => $provider]);
+        } catch (ApiException $e) {
+            $this->logger->warn('provider sign-out address not built', ['code' => $e->code(), 'provider' => $provider]);
+
+            return null;
+        }
+        $url = $answer['end_session_url'] ?? null;
+        $state = $answer['state'] ?? null;
+        if (!is_string($url) || !is_string($state) || $state === '' || preg_match('#^https?://[^\s]+$#i', $url) !== 1) {
+            return null;
+        }
+
+        return ['url' => $url, 'state' => $state];
     }
 
     /** @return list<array{kind: string, name: string}> */

@@ -450,3 +450,90 @@ describe('Authentication Test: requested scopes and discovery document (REQ-CFG-
         assert_contains('https://meta.example.org/tenant/metadata?p=signin</code>', $body);
     });
 });
+
+/** A provider sign-in that the provider answers with an error, from the login page (with $next). */
+function slo_interrupted_sign_in(string $next = ''): Clara\Response
+{
+    api_route('/api/v1/auth/oauth/start', [
+        'authorize_url' => 'https://idp.example.org/authorize?state=state-123',
+        'state' => 'state-123',
+        'code_verifier' => str_repeat('v', 64),
+        'nonce' => 'nonce-123',
+    ]);
+    Session::selectSourceName('Hospital 1');
+    router_for(http_request('GET', '/login', browser_headers(), [], $next !== '' ? ['next' => $next] : []), slo_config())->dispatch();
+
+    return router_for(
+        http_request('GET', '/auth/callback', browser_headers(), [], ['error' => 'server_error', 'state' => 'state-123']),
+        slo_config()
+    )->dispatch();
+}
+
+describe('the retry link of an interrupted provider sign-in (REQ-UI-090, REQ-API-192)', function (): void {
+    it('signs the browser out at the provider, then returns to the client\'s sign-out', function (): void {
+        $next = '/sso/authorize?' . http_build_query([
+            'response_type' => 'code', 'client_id' => 'fiona',
+            'redirect_uri' => 'https://fiona.example.org/login.php', 'state' => 'client-state',
+        ]);
+        $back = slo_interrupted_sign_in($next);
+        assert_contains('Please try again (<a class="alert-link" href="/auth/retry-signout">sign out to retry</a>).', $back->body());
+
+        api_route('/api/v1/auth/oauth/retry-end-session', ['end_session_url' => SLO_END_SESSION, 'state' => 'end-state-1']);
+        $retry = router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+
+        assert_same(SLO_END_SESSION, $retry->headers()['Location']);
+        assert_same(1, api_calls_to('/api/v1/auth/oauth/retry-end-session'));
+        assert_true(!Session::isAuthenticated());
+
+        // The provider's return goes on to the client's own sign-out, which starts it over.
+        $done = router_for(http_request('GET', '/auth/logged-out', browser_headers(), [], ['state' => 'end-state-1']), slo_config())->dispatch();
+        assert_same('https://fiona.example.org/login.php?signout=1', $done->headers()['Location']);
+    });
+
+    it('returns to the login page for a sign-in of CLARA itself', function (): void {
+        slo_interrupted_sign_in();
+        api_route('/api/v1/auth/oauth/retry-end-session', ['end_session_url' => SLO_END_SESSION, 'state' => 'end-state-1']);
+        router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+
+        $done = router_for(http_request('GET', '/auth/logged-out', browser_headers(), [], ['state' => 'end-state-1']), slo_config())->dispatch();
+        assert_same('/login', $done->headers()['Location']);
+        assert_same(['You are signed out of CLARA and of your identity provider.'], slo_flash_texts());
+    });
+
+    it('does nothing for a browser whose sign-in was not interrupted, and works once', function (): void {
+        $response = router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+        assert_same('/login', $response->headers()['Location']);
+        assert_same(0, api_calls_to('/api/v1/auth/oauth/retry-end-session'));
+
+        slo_interrupted_sign_in();
+        api_route('/api/v1/auth/oauth/retry-end-session', ['end_session_url' => SLO_END_SESSION, 'state' => 'end-state-1']);
+        router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+        $again = router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+        assert_same('/login', $again->headers()['Location']);
+        assert_same(1, api_calls_to('/api/v1/auth/oauth/retry-end-session'));
+    });
+
+    it('says the provider sign-in may still be active when the address cannot be built', function (): void {
+        slo_interrupted_sign_in();
+        api_route('/api/v1/auth/oauth/retry-end-session', ['error' => 'end_session_unsupported', 'message' => 'x'], 502);
+
+        $response = router_for(http_request('GET', '/auth/retry-signout', browser_headers(), [], []), slo_config())->dispatch();
+
+        assert_same('/login', $response->headers()['Location']);
+        assert_same(['You are signed out of CLARA, but your sign-in at the identity provider may still be active. Close the browser to end it.'], slo_flash_texts());
+    });
+
+    it('keeps the plain sign-out links with single sign-out off', function (): void {
+        api_route('/api/v1/auth/oauth/start', [
+            'authorize_url' => 'https://idp.example.org/authorize?state=state-123',
+            'state' => 'state-123', 'code_verifier' => str_repeat('v', 64), 'nonce' => 'nonce-123',
+        ]);
+        $off = slo_config(['OIDC_SINGLE_SIGN_OUT' => '0', 'OAUTH2_1_BACKCHANNEL_LOGOUT_PATH' => '']);
+        Session::selectSourceName('Hospital 1');
+        router_for(http_request('GET', '/login', browser_headers(), [], []), $off)->dispatch();
+        $back = router_for(http_request('GET', '/auth/callback', browser_headers(), [], ['error' => 'server_error', 'state' => 'state-123']), $off)->dispatch();
+
+        assert_contains('href="/sso/logout"', $back->body());
+        assert_true(!isset($_SESSION['_oauth_retry']));
+    });
+});

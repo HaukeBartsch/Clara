@@ -744,6 +744,33 @@ final class Session
     }
 
     /**
+     * An interrupted provider sign-in (REQ-UI-090): which provider it went to and where its
+     * retry ends — a registered client's sign-out address, or '' for /login. Only this
+     * browser's own interrupted sign-in can start the retry's provider sign-out.
+     */
+    public static function rememberRetrySignout(int $provider, string $return): void
+    {
+        $_SESSION['_oauth_retry'] = ['provider' => $provider, 'return' => $return, 'at' => time()];
+    }
+
+    /**
+     * Takes what rememberRetrySignout() kept — cleared whatever the outcome — when it is at
+     * most LOGOUT_RETURN_SECONDS old; null otherwise.
+     *
+     * @return array{provider: int, return: string}|null
+     */
+    public static function takeRetrySignout(int $now): ?array
+    {
+        $saved = $_SESSION['_oauth_retry'] ?? null;
+        unset($_SESSION['_oauth_retry']);
+        if (!is_array($saved) || (int) ($saved['at'] ?? 0) + self::LOGOUT_RETURN_SECONDS < $now) {
+            return null;
+        }
+
+        return ['provider' => (int) ($saved['provider'] ?? 0), 'return' => (string) ($saved['return'] ?? '')];
+    }
+
+    /**
      * Sequence L1 step 3: takes `oidc_logout_state` — cleared whatever the outcome — and says
      * whether $state is the one CLARA sent, within LOGOUT_RETURN_SECONDS. A match answers the
      * remembered return address ('' meaning /login); anything else answers null. The answer

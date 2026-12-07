@@ -175,6 +175,40 @@ func TestEndSessionRefusals(t *testing.T) {
 	}
 }
 
+// An interrupted provider sign-in has no CLARA session: the retry's provider sign-out
+// address is built without an acting user (REQ-API-192), and is refused as end-session is
+// when single sign-out is off or the provider is unknown.
+func TestRetryEndSessionNeedsNoActingUser(t *testing.T) {
+	e := newEnv(t)
+	idp, provider := e.useSingleSignOut(t)
+	idp.endSession = idp.issuer() + "/idp/startSLO.ping"
+
+	rec := e.do("POST", "/api/v1/auth/oauth/retry-end-session", map[string]any{"provider": 1}, nil)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		URL   string `json:"end_session_url"`
+		State string `json:"state"`
+	}
+	e.decode(rec, &body)
+	parsed, err := url.Parse(body.URL)
+	if err != nil || !strings.HasPrefix(body.URL, idp.issuer()+"/idp/startSLO.ping?") || body.State == "" {
+		t.Fatalf("answer = %+v, want the advertised endpoint and a state", body)
+	}
+	if got := parsed.Query().Get("post_logout_redirect_uri"); got != provider.PostLogoutRedirectURI {
+		t.Errorf("post_logout_redirect_uri = %q, want %q", got, provider.PostLogoutRedirectURI)
+	}
+
+	if rec := e.do("POST", "/api/v1/auth/oauth/retry-end-session", map[string]any{"provider": 9}, nil); rec.Code != 400 {
+		t.Errorf("unknown provider: %d, want 400", rec.Code)
+	}
+	e.Cfg.OIDCSingleSignOut = false
+	if rec := e.do("POST", "/api/v1/auth/oauth/retry-end-session", map[string]any{"provider": 1}, nil); rec.Code != 409 {
+		t.Errorf("switch off: %d, want 409", rec.Code)
+	}
+}
+
 // --- L2: the provider's back-channel logout (REQ-API-190) ----------------------------
 
 func TestBackchannelLogoutEndsEverySessionAndGrantOfTheAccount(t *testing.T) {

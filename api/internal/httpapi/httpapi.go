@@ -200,9 +200,12 @@ func rateLimit(store *db.Store, cfg *config.Config, l *dataapi.RateLimiter, next
 const loginPath = "/api/v1/auth/login"
 
 var preAuthPaths = map[string]bool{
-	"/api/v1/auth/login":                   true,
-	"/api/v1/auth/verify-password":         true,
-	"/api/v1/auth/oauth/start":             true,
+	"/api/v1/auth/login":           true,
+	"/api/v1/auth/verify-password": true,
+	"/api/v1/auth/oauth/start":     true,
+	// An interrupted provider sign-in has no CLARA user; its retry first signs the
+	// browser out at the provider (REQ-API-192). The answer is an address, nothing more.
+	"/api/v1/auth/oauth/retry-end-session": true,
 	"/api/v1/auth/password-reset/request":  true,
 	"/api/v1/auth/password-reset/complete": true,
 	"/api/v1/auth/invite/complete":         true,

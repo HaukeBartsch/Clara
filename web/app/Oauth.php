@@ -103,13 +103,21 @@ final class Oauth
         return $report;
     }
 
-    /** Consume state whether the provider returned a code or an authorization error. */
-    public function cancel(string $state): void
+    /**
+     * Consume state whether the provider returned a code or an authorization error. Answers
+     * the provider the round trip went to when the state matched, 0 otherwise — the retry
+     * link of an interrupted sign-in signs the browser out there (REQ-API-192).
+     */
+    public function cancel(string $state): int
     {
         $txn = Session::takeOauthTransaction();
         if ($txn === [] || !hash_equals((string) $txn['state'], $state)) {
             $this->logger->warn('oauth callback rejected', ['reason' => 'state_mismatch']);
+
+            return 0;
         }
+
+        return (int) $txn['provider_index'];
     }
 
     /**

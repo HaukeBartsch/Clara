@@ -559,6 +559,8 @@ func TestAdminBoundaryPreAuthPasswordEndpoints(t *testing.T) {
 		"/api/v1/auth/password-reset/complete",
 		"/api/v1/auth/invite/complete",
 		"/api/v1/auth/verify-password",
+		// An interrupted provider sign-in's retry sign-out (REQ-API-192): no user exists yet.
+		"/api/v1/auth/oauth/retry-end-session",
 	}
 	for _, p := range paths {
 		rec := e.do(http.MethodPost, p, str("test-token"), nil)

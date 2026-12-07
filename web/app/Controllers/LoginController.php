@@ -36,6 +36,8 @@ final class LoginController extends Controller
      * the sign-in empties the session, and every page this request renders keeps it.
      */
     private string $rememberedNext = '';
+    /** The provider an interrupted round trip went to, when its state still matched; 0 otherwise. */
+    private int $interruptedProvider = 0;
 
     /** GET /login — whichever panel this session's state calls for (§2.2). */
     public function index(): Response
@@ -187,7 +189,7 @@ final class LoginController extends Controller
         // The error the provider reports (access_denied and friends) is its own words and
         // never a reason to log anybody in: one line, back to the form.
         if ($response['error'] !== '') {
-            $this->auth->cancelOauth($response['state']);
+            $this->interruptedProvider = $this->auth->cancelOauth($response['state']);
             $this->logger->info('oauth provider reported an error', [
                 'error' => substr($response['error'], 0, 64),
             ]);
@@ -331,6 +333,35 @@ final class LoginController extends Controller
         }
 
         return Response::redirect('/login');
+    }
+
+    /**
+     * GET /auth/retry-signout — the retry link of an interrupted provider sign-in
+     * (REQ-UI-090). No CLARA session exists to end; the provider may still hold its own, so
+     * the browser goes through the provider's sign-out (REQ-API-192) and comes back by
+     * GET /auth/logged-out to the client's sign-out address, or to the login page. Without
+     * what an interrupted sign-in left in this session it goes to the login page; when the
+     * address cannot be built it goes where the retry ends and says the provider sign-in may
+     * still be active.
+     */
+    public function retrySignout(): Response
+    {
+        $retry = Session::takeRetrySignout(time());
+        if ($retry === null || Session::isAuthenticated()) {
+            return Response::redirect('/login');
+        }
+        $end = $this->auth->retryEndSession($retry['provider']);
+        if ($end === null) {
+            if ($retry['return'] !== '') {
+                return Response::redirect($retry['return']);
+            }
+            Session::flash('warning', $this->i18n->t('logout.provider_may_be_active'));
+
+            return Response::redirect('/login');
+        }
+        Session::rememberLogoutReturn($end['state'], $retry['return']);
+
+        return Response::redirect($end['url']);
     }
 
     /**
@@ -567,12 +598,21 @@ final class LoginController extends Controller
     {
         // An interrupted sign-in says so with a sign-out link to retry from: the client's own
         // sign-out when a registered client asked for the sign-in (Sequence K), CLARA's
-        // otherwise, which leads back to the sign-in page.
+        // otherwise, which leads back to the sign-in page. The provider may still hold its
+        // own sign-in, which a retry would meet again; with single sign-out the link first
+        // passes through the provider's sign-out (REQ-UI-090).
         $errorLink = null;
         if ($interrupted) {
             $error = $this->i18n->t('login.failure.interrupted');
+            $return = $this->clientSignout();
+            $href = $return ?? '/sso/logout';
+            $provider = $this->interruptedProvider ?: $this->soleProvider();
+            if ($this->config->oidcSingleSignOut && $provider > 0) {
+                Session::rememberRetrySignout($provider, $return ?? '');
+                $href = '/auth/retry-signout';
+            }
             $errorLink = [
-                'href' => $this->clientSignout() ?? '/sso/logout',
+                'href' => $href,
                 'label' => $this->i18n->t('login.failure.interrupted_link'),
             ];
         }
@@ -713,6 +753,14 @@ final class LoginController extends Controller
             Messages::loginFailure($this->i18n, $e, $this->request->ref(), $this->config->isDevelopment),
             $e->code() === 'state_mismatch'
         );
+    }
+
+    /** The provider of an interrupted sign-in whose state no longer names one (REQ-UI-090). */
+    private function soleProvider(): int
+    {
+        // A state that no longer matches names no provider; with only one configured, it
+        // can only have been that one.
+        return count($this->config->oauthProviders) === 1 ? (int) $this->config->oauthProviders[0]['index'] : 0;
     }
 
     /**

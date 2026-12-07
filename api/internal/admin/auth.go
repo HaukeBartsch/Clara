@@ -31,6 +31,7 @@ func (h *Handler) registerAuth(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/oauth/test", h.oauthTest)
 	// Sequence L, single sign-out with the provider (singlesignout.go, REQ-API-189/190).
 	mux.HandleFunc("POST /api/v1/auth/oauth/end-session", h.oauthEndSession)
+	mux.HandleFunc("POST /api/v1/auth/oauth/retry-end-session", h.oauthRetryEndSession)
 	mux.HandleFunc("POST /api/v1/auth/oauth/backchannel-logout", h.oauthBackchannelLogout)
 }
 
