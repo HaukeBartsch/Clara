@@ -7,6 +7,7 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -341,6 +342,12 @@ func TestTransferCreateProjectFromTemplate(t *testing.T) {
 		"New Study", f.src, "R1", "baseline_arm_1", "record_name"); err != nil {
 		t.Fatalf("set project name: %v", err)
 	}
+	// The new project lists under the actor's region (REQ-API-168): the user's own
+	// choice wins over the automatic one. The test boundary hands the handler this
+	// user object as the actor, as the middleware hands it the row it loaded.
+	f.mem.PreferredRegion = sql.NullString{String: "SiV", Valid: true}
+	f.mem.AutomaticRegion = sql.NullString{String: "OUS", Valid: true}
+	f.mem.AutomaticRegionSource = sql.NullString{String: db.RegionSourceProvider, Valid: true}
 
 	path := f.execPath("R1") + "?event=baseline_arm_1&instrument=intake&field=create_project"
 	rec := e.do("POST", path, nil, f.mem)
@@ -363,6 +370,9 @@ func TestTransferCreateProjectFromTemplate(t *testing.T) {
 	project, err := e.Store.GetProjectByName(context.Background(), "New Study")
 	if err != nil || project == nil {
 		t.Fatalf("get new project: project=%v err=%v", project, err)
+	}
+	if project.Organization != "SiV" {
+		t.Errorf("new project organization = %q, want the actor's region SiV", project.Organization)
 	}
 	instruments, err := e.Store.ListInstruments(context.Background(), project.ID)
 	if err != nil || len(instruments) != 1 || instruments[0].Name != "enroll" {
@@ -397,6 +407,30 @@ func TestTransferCreateProjectFromTemplate(t *testing.T) {
 	}
 	if got, _ := e.valueSQL(t, f.src, "R1", "baseline_arm_1", "project_id"); got != itoa(project.ID) {
 		t.Errorf("copied project id = %q, want %d", got, project.ID)
+	}
+	// The data entry form rebuilds its values from the record history, so the
+	// writeback must be on it as a data change (REQ-AUD-009, REQ-API-168).
+	rec = e.do("GET", "/api/v1/projects/"+itoa(f.src)+"/records/R1/history", nil, f.mem)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("record history: %d %s", rec.Code, rec.Body.String())
+	}
+	var history struct {
+		Entries []historyEntry `json:"entries"`
+	}
+	e.decode(rec, &history)
+	written := map[string]string{}
+	for _, entry := range history.Entries {
+		if entry.Action != "update" || entry.Instrument != "intake" || entry.Event != "baseline_arm_1" {
+			continue
+		}
+		for _, change := range entry.Fields {
+			if change.New != nil {
+				written[change.Field] = *change.New
+			}
+		}
+	}
+	if written["project_token"] != assignment.Token || written["project_id"] != itoa(project.ID) {
+		t.Errorf("history writeback = %v, want project_token and project_id of the new project", written)
 	}
 
 	// A second click is an exact no-op for an already-existing project.
@@ -489,6 +523,9 @@ func TestTransferCreateProjectEmpty(t *testing.T) {
 	project, err := e.Store.GetProjectByName(context.Background(), "P-001")
 	if err != nil || project == nil {
 		t.Fatalf("new project = %v, err = %v", project, err)
+	}
+	if project.Organization != "" { // the actor has no region: nothing to list it under
+		t.Errorf("new project organization = %q, want empty for an actor without a region", project.Organization)
 	}
 	for _, structure := range []struct{ what, table string }{
 		{"arms", "arms"}, {"events", "events"}, {"instruments", "instruments"}, {"fields", "fields"},

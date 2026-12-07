@@ -426,7 +426,9 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 		return &TransferResult{TargetProject: projectName, Copied: []string{}, SkippedEmpty: []string{}}, nil
 	}
 
-	project := &db.Project{ProjectName: projectName}
+	// The new project lists under the actor's region (REQ-API-168, REQ-DB-052);
+	// an actor without one leaves the organization empty.
+	project := &db.Project{ProjectName: projectName, Organization: actor.EffectiveRegion()}
 	projectID, err := h.Store.CreateProjectTx(ctx, tx, project)
 	if err != nil {
 		return nil, err
@@ -448,6 +450,13 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 	if op.IDField != "" {
 		outputs[op.IDField] = fmt.Sprint(projectID)
 	}
+	// The write-back is a data change of the source record like any form save, so
+	// it is audited as one (REQ-AUD-009): the record view rebuilds its values from
+	// that history, and an unaudited write would show as an empty field. The token
+	// is a value here like any other — only the transfer_executed and
+	// project_created entries keep it out (REQ-API-168). A value already in place
+	// is no change and writes no entry.
+	changes := map[string]map[string]string{}
 	for fieldName, value := range outputs {
 		target := srcDict.byName[fieldName]
 		vf := validate.Field{Name: fieldName, Type: target.FieldType, ValidationType: target.ValidationType.String,
@@ -467,7 +476,20 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 		if _, err := tx.ExecContext(ctx, query, srcProjectID, recordID, event, fieldName, value); err != nil {
 			return nil, err
 		}
+		if old := sourceByEvent[event][fieldName]; old != value {
+			changes[fieldName] = map[string]string{"old": old, "new": value}
+		}
 		sourceByEvent[event][fieldName] = value
+	}
+	if len(changes) > 0 {
+		for _, details := range importChangeGroups(srcDict, "update", recordID, transferField.Instrument, event, 1, changes) {
+			if err := h.AuditTx(ctx, tx, audit.Entry{
+				EventType: audit.RecordUpdated, Source: audit.SourceUI, UserID: actor.ID, Email: actor.Email,
+				ProjectID: srcProjectID, TargetRecord: recordID, Details: details,
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if len(outputs) > 0 {
 		sourceInstances := srcDict.instancesIndex(sourceValues)
