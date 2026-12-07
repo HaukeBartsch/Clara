@@ -285,6 +285,22 @@ The audit row is written by the pipeline (`writeExportAudit`, `record_export.go:
 
 Value semantics live in `validate`, storage in `db`, and the ODM importer orchestrates: it decides *which* (event, instrument, instance, field) a value belongs to and then asks the same questions the record-import path asks. What this means concretely — an invalid choice code, a malformed date, an over-long value — is decided by `validate` and reported with its existing codes, so "ODM accepts something the API refuses" is structurally prevented rather than tested into agreement (REQ-ODM-042). The guard test asserts that one bad value produces the same `CODE` string here as on `POST /api/`.
 
+### 6.4 REDCap exports (REQ-ODM-067)
+
+REDCap writes ODM 1.3.1 with its own namespace (`xmlns:redcap="https://projectredcap.org"`) and puts what its API calls things there, while the standard attributes carry display labels: `FormDef Name="R-MEQ" redcap:FormName="rmeq_87db54"`, `StudyEventDef Name="Dag 1 " redcap:UniqueEventName="dag_1_arm_1"`. A REDCap project moving to CLARA keeps being addressed by those names (FIONA's `forms`/`events` parameters, `redcap_event_name` in rows), so the importer reads them wherever they are present:
+
+- **Instruments** are named by `redcap:FormName`; CLARA has one name per instrument, so the REDCap label is not kept. `name_renamed` appears only if that name breaks CLARA's rules.
+- **Events** take `redcap:UniqueEventName` as the unique name (already `<name>_arm_<n>`, so no suffix is added), `redcap:EventName` trimmed as the label, `redcap:ArmNum`/`redcap:ArmName` as the arm. REDCap types every event `Common`; that alone is not flattening — `event_flattened` names only an event REDCap repeats.
+- **Repeating instruments.** REDCap's ODM keeps every `FormDef`/`FormRef` at `Repeating="No"` and lists the repeating pairs in `GlobalVariables/redcap:RepeatingInstrumentsAndEvents/redcap:RepeatingInstruments`. Each `RepeatingInstrument` (`UniqueEventName`, `RepeatInstrument`) designates that pair repeating, after the mapping is built from the `FormRef`s. A REDCap project **without events** still names the event its records live at (`event_1_arm_1`); CLARA designates repetition per (instrument, event) pair, so when that list names anything the import creates that event ("Event 1", arm 1) and maps every instrument to it — the shape FIONA's Incoming project has in CLARA, and the event a row without `redcap_event_name` fills (API design §3.7). Without repetition such a project stays without events. A listed form or event the document does not declare is `element_ignored`. Repeating *events* remain flattened (§3.2).
+- **Form status.** REDCap exports each form's status as an item `<form>_complete` in a "Form Status" group. CLARA keeps completion itself and answers `<form>_complete` from it (REQ-API-134), so those items are left out of the design (`element_ignored`) and their record values are skipped.
+
+- **Fields (REQ-ODM-068).** A REDCap `ItemDef` states its data-dictionary row in `redcap:*` attributes, so it is converted by the instrument import's own row converter (`import_redcap.go`, API design §4.10) and a REDCap field becomes the same CLARA field whichever REDCap export carried it. The ODM spelling is translated first: `select` → `dropdown`, `textarea` → `notes`, validation `int` → `integer`, `float` → `number`; the label is `Question` (CLARA's own files put it in `Description`), the note `redcap:FieldNote`; the section header, matrix group (a radio matrix becomes a `matrix` field), branching logic, annotation (`@READONLY` included), required and identifier flags come from their attributes; choices come from the `CodeList`, and for a checkbox from its `redcap:CheckboxChoices`. A checkbox arrives as one item per box (`<field>___<code>`, `redcap:Variable` naming the field): one checkbox field is built and each box is its value column. `descriptive` becomes a `description` field; a `file` field is not imported (`element_ignored`) and its values are passed over; a type the converter refuses becomes `text` (`type_mapped`). REDCap writes min/max as soft `RangeCheck`s with an `ErrorMessage`; the bound is kept. What the converter drops (alignment, a validation the registry lacks) is reported `attribute_ignored` once per field.
+- **Sections are not matrices.** REDCap writes one `ItemGroupDef` per form section; §3.3's rule that every further group of a form is a matrix group does not apply to a REDCap form — its matrices are marked on the items.
+- **Branching that names no field.** REDCap logic may refer to a form status (`[form_complete]`) or another item CLARA does not import. Branching is display-only (GD-13), so on a REDCap field logic the design check cannot resolve is dropped from that field (`attribute_ignored`, with the reason) instead of failing the import; every other design rule stays fatal.
+- **Records of a project without events** arrive under REDCap's `Event.event_1_arm_1`, which the metadata does not declare; they land on the project's no-event rows, or on the event created for repetition.
+
+Repeating instances in REDCap record data (`FormData/@FormRepeatKey`) are not read: the files this was built for carry no records. A document without REDCap's namespace imports exactly as before.
+
 ## 7. Routes, Report and Problem Codes
 
 | Route | Contract |
@@ -353,6 +369,8 @@ Dropped **with a warning**, never silently (REQ-ODM-053): instrument completion 
 | REQ-ODM-065 (text-typed carriers: `CheckValue`, `FormalExpression`/`Code`, `MethodSignature`) | §3.4, §3.8 |
 | REQ-ODM-030/031 (subject key) | §4.1 |
 | REQ-ODM-040…047 (import effects) | §6.2 |
+| REQ-ODM-067 (REDCap names, repeating instruments, form status) | §6.4 |
+| REQ-ODM-068 (REDCap field attributes) | §6.4 |
 | REQ-ODM-050…055 (fidelity, losses, published wrapper schema) | §5, §8, §10.1 O-7 |
 | REQ-ODM-060…063 (reporting, audit, privacy) | §7, §9 |
 

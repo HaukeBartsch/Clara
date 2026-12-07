@@ -280,7 +280,7 @@ describe('the sign-in that /sso/authorize sends a visitor to (REQ-AUTH-096)', fu
         assert_true(!Session::isAuthenticated());
         assert_contains('The sign-in attempt was interrupted', $back->body());
         assert_contains('href="' . SSO_REDIRECT . '?signout=1"', $back->body());
-        assert_contains('Please try again (<a class="alert-link" href="' . SSO_REDIRECT . '?signout=1">signout to retry</a>).', $back->body());
+        assert_contains('Please try again (<a class="alert-link" href="' . SSO_REDIRECT . '?signout=1">sign out to retry</a>).', $back->body());
         // "try again" on CLARA's own form still resumes the client's request
         assert_contains(htmlspecialchars($next, ENT_QUOTES), $back->body());
     });
@@ -306,7 +306,7 @@ describe('the sign-in that /sso/authorize sends a visitor to (REQ-AUTH-096)', fu
             $config
         )->dispatch();
 
-        assert_contains('Please try again (<a class="alert-link" href="/sso/logout">signout to retry</a>).', $back->body());
+        assert_contains('Please try again (<a class="alert-link" href="/sso/logout">sign out to retry</a>).', $back->body());
         assert_true(!str_contains($back->body(), 'signout=1'));
     });
 

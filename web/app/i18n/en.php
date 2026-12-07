@@ -81,7 +81,7 @@ return [
     'login.failure.email_unverified' => 'Your identity provider did not verify your e-mail address. Please contact your administrator.',
     'login.failure.state_mismatch' => 'The sign-in attempt was interrupted. Please try again.',
     'login.failure.interrupted' => 'The sign-in attempt was interrupted. Please try again ({link}).',
-    'login.failure.interrupted_link' => 'signout to retry',
+    'login.failure.interrupted_link' => 'sign out to retry',
     // The proof behind a challenge lapsed (REQ-API-131): not a wrong code, and
     // the only honest instruction is to start again.
     'login.failure.expired_session' => 'That sign-in attempt has expired. Please sign in again.',

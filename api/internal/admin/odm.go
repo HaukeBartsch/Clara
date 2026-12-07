@@ -30,6 +30,11 @@ const (
 	// reader ignores it; a missing one means CLARA's own defaults (REQ-ODM-052).
 	claraExtNamespace = "urn:x-clara:odm-ext:v1"
 
+	// redcapNamespace is the vendor namespace of a REDCap ODM export. Its form,
+	// event and arm names and its repeating-instrument list are read, so a REDCap
+	// project imports under the names REDCap's API used for it (§6.4).
+	redcapNamespace = "https://projectredcap.org"
+
 	// odmMaxDepth bounds element nesting so a hostile document costs one request
 	// rather than a stack (REQ-ODM-014, O-8).
 	odmMaxDepth = 64

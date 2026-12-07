@@ -46,6 +46,18 @@ type odmStudy struct {
 	project          map[string]string   // clara:Project (§3.1, §5)
 	arms             []map[string]string // clara:Arm — arms with no events of their own (§5)
 	mdvs             []*odmMetaDataVersion
+
+	// REDCap's GlobalVariables/redcap:RepeatingInstrumentsAndEvents (§6.4): the
+	// (event, form) pairs whose form repeats, and the events that repeat as a whole.
+	redcapRepeatingForms  []odmREDCapRepeat
+	redcapRepeatingEvents []string
+}
+
+// odmREDCapRepeat is one redcap:RepeatingInstrument: REDCap's unique event name and
+// unique form name of a pair whose form repeats.
+type odmREDCapRepeat struct {
+	event string
+	form  string
 }
 
 type odmMetaDataVersion struct {
@@ -96,13 +108,15 @@ type odmEventDef struct {
 	// carries; those pointing at an instrument become formRefs (§3.2, REQ-ODM-015).
 	groupRefs []odmGroupRef
 	ext       map[string]string // clara:Event (§5)
+	redcap    map[string]string // redcap:* attributes: UniqueEventName, EventName, ArmNum, ArmName (§6.4)
 }
 
 type odmFormDef struct {
-	oid       string
-	name      string
-	groupRefs []odmGroupRef
-	ext       map[string]string // clara:Form (§5)
+	oid        string
+	name       string
+	redcapName string // redcap:FormName, REDCap's unique instrument name (§6.4)
+	groupRefs  []odmGroupRef
+	ext        map[string]string // clara:Form (§5)
 }
 
 type odmGroupDef struct {
@@ -127,6 +141,7 @@ type odmItemDef struct {
 	codelistOID string
 	ext         map[string]string // clara:Field (§5)
 	choiceExt   map[string]string // clara:Choice: this is a checkbox's derived column (§3.6)
+	redcap      map[string]string // redcap:* attributes: FieldType, Variable, SectionHeader, … (§6.4)
 }
 
 type odmCodeItem struct {
@@ -140,6 +155,7 @@ type odmCodeList struct {
 	name     string
 	dataType string
 	items    []odmCodeItem
+	redcap   map[string]string // redcap:CheckboxChoices: a checkbox's own choice list (§6.4)
 }
 
 type odmMethodDef struct {
@@ -434,6 +450,16 @@ func (r *odmReader) parseGlobalVariables(el xml.StartElement, study *odmStudy) e
 				default:
 					study.protocolName = text
 				}
+			case "RepeatingInstrumentsAndEvents":
+				if !r.isExtension(t.Name, redcapNamespace) {
+					if err := r.ignoreElement(t, "GlobalVariables"); err != nil {
+						return err
+					}
+					break
+				}
+				if err := r.parseREDCapRepeating(study); err != nil {
+					return err
+				}
 			default:
 				if err := r.ignoreElement(t, "GlobalVariables"); err != nil {
 					return err
@@ -444,6 +470,62 @@ func (r *odmReader) parseGlobalVariables(el xml.StartElement, study *odmStudy) e
 			return nil
 		}
 	}
+}
+
+// parseREDCapRepeating reads REDCap's repeating list (§6.4), whose start token the
+// caller took: RepeatingInstruments/RepeatingInstrument name an (event, form) pair
+// whose form repeats, RepeatingEvents/RepeatingEvent an event that repeats whole.
+// Anything else inside is walked through with depth counted, like skip().
+func (r *odmReader) parseREDCapRepeating(study *odmStudy) error {
+	open := 1
+	for open > 0 {
+		tok, err := r.dec.Token()
+		if err != nil {
+			return r.fatal("not_odm", "RepeatingInstrumentsAndEvents ends before it closes")
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if err := r.enter(); err != nil {
+				return err
+			}
+			open++
+			if !r.isExtension(t.Name, redcapNamespace) {
+				continue
+			}
+			attrs := redcapAttrsOf(t)
+			switch odmLocal(t.Name) {
+			case "RepeatingInstrument":
+				study.redcapRepeatingForms = append(study.redcapRepeatingForms, odmREDCapRepeat{
+					event: strings.TrimSpace(attrs["UniqueEventName"]),
+					form:  strings.TrimSpace(attrs["RepeatInstrument"]),
+				})
+			case "RepeatingEvent":
+				study.redcapRepeatingEvents = append(study.redcapRepeatingEvents,
+					strings.TrimSpace(attrs["UniqueEventName"]))
+			}
+		case xml.EndElement:
+			open--
+			if open > 0 {
+				r.leave() // the last end tag is the caller's element, which the caller leaves
+			}
+		}
+	}
+	return nil
+}
+
+// redcapAttrsOf is an element's attributes in REDCap's namespace, by local name.
+func redcapAttrsOf(el xml.StartElement) map[string]string {
+	var out map[string]string
+	for _, a := range el.Attr {
+		if a.Name.Space != redcapNamespace {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[a.Name.Local] = a.Value
+	}
+	return out
 }
 
 // parseMetaDataVersion reads one metadata version. `study` receives the study-level
@@ -606,6 +688,7 @@ func (r *odmReader) parseStudyEventDef(el xml.StartElement, mdv *odmMetaDataVers
 			def.repeating = odmTrue(a.Value)
 		}
 	}
+	def.redcap = redcapAttrsOf(el)
 	if err := r.claim("StudyEventDef", def.oid); err != nil {
 		return err
 	}
@@ -668,6 +751,7 @@ func (r *odmReader) parseFormDef(el xml.StartElement, mdv *odmMetaDataVersion) e
 			def.name = a.Value
 		}
 	}
+	def.redcapName = strings.TrimSpace(redcapAttrsOf(el)["FormName"])
 	if err := r.claim("FormDef", def.oid); err != nil {
 		return err
 	}
@@ -793,6 +877,7 @@ func (r *odmReader) parseItemDef(el xml.StartElement, mdv *odmMetaDataVersion) e
 			def.dataType = a.Value
 		}
 	}
+	def.redcap = redcapAttrsOf(el)
 	if err := r.claim("ItemDef", def.oid); err != nil {
 		return err
 	}
@@ -865,6 +950,12 @@ func (r *odmReader) parseRangeCheck(el xml.StartElement, def *odmItemDef) error 
 				if value == "" {
 					value = text
 				}
+			} else if def.redcap != nil && odmLocal(t.Name) == "ErrorMessage" {
+				// REDCap writes every min/max as a soft check with its warning text; the
+				// text is a message, not another bound (§6.4).
+				if err := r.skip(); err != nil {
+					return err
+				}
 			} else {
 				other = true // a DateTimeStamp or a soft bound CLARA does not carry
 				if err := r.skip(); err != nil {
@@ -904,6 +995,7 @@ func (r *odmReader) parseCodeList(el xml.StartElement, mdv *odmMetaDataVersion) 
 			cl.dataType = a.Value
 		}
 	}
+	cl.redcap = redcapAttrsOf(el)
 	if err := r.claim("CodeList", cl.oid); err != nil {
 		return err
 	}

@@ -64,6 +64,16 @@ type odmBuildPlan struct {
 	formNames   map[string]string // FormDef OID → the instrument name it imported as
 	groupByName map[string]odmGroupTarget
 	columns     map[string]*odmColumn
+
+	// REDCap's form status items (`<form>_complete`, §6.4) by name, which the design
+	// leaves out; and by OID every REDCap item that imports as no field — those and
+	// file uploads — whose record values are passed over.
+	redcapStatusNames map[string]bool
+	redcapSkipOIDs    map[string]bool
+	// redcapWarned holds the REDCap fields whose conversion notes are on the report
+	// (a checkbox's items all name one field); firstEvent qualifies a calculation.
+	redcapWarned map[string]bool
+	firstEvent   string
 }
 
 // odmGroupTarget is what an ItemGroupData's OID resolves to: the instrument whose
@@ -271,11 +281,14 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 	d := newEmptyStagedDesign()
 
 	plan := &odmBuildPlan{
-		design:      d,
-		eventOIDs:   map[string]string{},
-		formNames:   map[string]string{},
-		groupByName: map[string]odmGroupTarget{},
-		columns:     map[string]*odmColumn{},
+		design:            d,
+		eventOIDs:         map[string]string{},
+		formNames:         map[string]string{},
+		groupByName:       map[string]odmGroupTarget{},
+		columns:           map[string]*odmColumn{},
+		redcapStatusNames: map[string]bool{},
+		redcapSkipOIDs:    map[string]bool{},
+		redcapWarned:      map[string]bool{},
 		project: &db.Project{
 			ProjectName:      name,
 			ParticipantNames: "REC[0-9][0-9][0-9]",
@@ -286,12 +299,22 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 
 	// Events and arms first: a field's references and the mapping both name an
 	// event, and CLARA's arm numbers arrive with them (§3.2).
+	redcapRepeatingEvents := map[string]bool{}
+	for _, unique := range doc.study.redcapRepeatingEvents {
+		redcapRepeatingEvents[unique] = true
+	}
 	for _, def := range mdv.events {
 		armNum := odmArmNum(def)
 		if armNum <= 0 {
 			armNum = 1
 		}
-		if def.repeating || !strings.EqualFold(def.eventType, "Scheduled") {
+		flattened := def.repeating || !strings.EqualFold(def.eventType, "Scheduled")
+		if redcapUnique := def.redcapUniqueName(); redcapUnique != "" {
+			// REDCap types every event "Common"; it is flattened only when REDCap
+			// repeats it (§6.4).
+			flattened = def.repeating || redcapRepeatingEvents[redcapUnique]
+		}
+		if flattened {
 			// CLARA has no unscheduled visit and no repeating event (§3.2): the file's
 			// claim is accepted, flattened, and named.
 			problems.add("", "", "event_flattened", fmt.Sprintf(
@@ -308,6 +331,9 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 			return nil, err
 		}
 		unique := strings.TrimSpace(def.name)
+		if redcapUnique := def.redcapUniqueName(); redcapUnique != "" {
+			unique = redcapUnique // REDCap's own unique event name, `<label>_arm_<n>` already (§6.4)
+		}
 		if unique == "" {
 			unique = strings.TrimPrefix(def.oid, "EVT_")
 		}
@@ -352,8 +378,15 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 
 	// Instruments, from the forms (§3.3).
 	instrumentsByFormOID := map[string]*stagedInstrument{}
+	instrumentsByREDCapName := map[string]string{} // redcap:FormName → instrument (§6.4)
 	for i, def := range mdv.forms {
-		baseName, _ := importedInstrumentName(def.name, i+1)
+		// A REDCap form imports under REDCap's unique form name, the name its API
+		// used; any other document's under the FormDef's Name (§3.3, §6.4).
+		source := def.name
+		if def.redcapName != "" {
+			source = def.redcapName
+		}
+		baseName, _ := importedInstrumentName(source, i+1)
 		instName := baseName
 		for n := 2; ; n++ {
 			if _, taken := d.instrumentByName(instName); !taken {
@@ -361,8 +394,12 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 			}
 			instName = numberedInstrumentName(baseName, n)
 		}
-		if instName != def.name {
-			problems.add("", "", "name_renamed", fmt.Sprintf("the form %q is imported as %q", def.name, instName))
+		if instName != source {
+			problems.add("", "", "name_renamed", fmt.Sprintf("the form %q is imported as %q", source, instName))
+		}
+		if def.redcapName != "" {
+			instrumentsByREDCapName[def.redcapName] = instName
+			plan.redcapStatusNames[def.redcapName+"_complete"] = true
 		}
 		inst := d.putInstrument(db.Instrument{
 			Name:           instName,
@@ -390,7 +427,9 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 			if _, taken := targets[ref.oid]; taken {
 				continue
 			}
-			target := odmGroupTarget{instrument: inst.Name, matrix: !ref.isOwnGroup}
+			// REDCap writes one group per form section, and marks its matrices on the
+			// items (redcap:MatrixGroupName); its groups are never matrices (§6.4).
+			target := odmGroupTarget{instrument: inst.Name, matrix: !ref.isOwnGroup && form.redcapName == ""}
 			if group := mdv.groupByOID(ref.oid); group != nil {
 				target.name = group.name // what the document calls this group, in its own words
 			}
@@ -410,7 +449,9 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 		plan.groupByName[def.oid] = target
 	}
 
-	// Fields, per instrument, in the order the document gives them (§3.4).
+	// Fields, per instrument, in the order the document gives them (§3.4). A REDCap
+	// calculation is qualified with the first event, as the dictionary import does.
+	plan.firstEvent = d.designContext(0).firstEvent
 	for _, inst := range d.Instruments {
 		if err := h.odmResolveInstrument(mdv, plan, inst.Name, knownTypes, problems); err != nil {
 			return nil, err
@@ -449,6 +490,15 @@ func (h *Handler) odmResolve(ctx context.Context, doc *odmDoc, name string, prob
 			}
 		}
 	}
+	if len(mdv.events) == 0 && len(instrumentsByREDCapName) > 0 {
+		// A REDCap project without events still files its records under the event it
+		// implies; without a CLARA event for it they land on the project's no-event
+		// rows (odmREDCapRepeating re-points it when it creates the event, §6.4).
+		plan.eventOIDs["Event."+redcapImpliedEvent] = ""
+	}
+	if err := odmREDCapRepeating(doc.study, plan, instrumentsByREDCapName, repeatingByInstrument, problems); err != nil {
+		return nil, err
+	}
 	for instrument, uniques := range repeatingByInstrument {
 		d.setRepeating(instrument, uniques) // only pairs already mapped keep the flag
 	}
@@ -485,10 +535,31 @@ func (h *Handler) odmResolveInstrument(mdv *odmMetaDataVersion, plan *odmBuildPl
 			if item == nil {
 				continue // checked fatally already
 			}
+			if plan.redcapStatusNames[item.name] {
+				// REDCap exports a form's status as a field; CLARA keeps completion
+				// itself and answers `<form>_complete` from it (§6.4).
+				plan.redcapSkipOIDs[item.oid] = true
+				problems.add("", item.name, "element_ignored", fmt.Sprintf(
+					"REDCap's form status %q is not imported as a field: CLARA keeps instrument completion itself (REQ-ODM-053)",
+					item.name))
+				continue
+			}
 			order++
-			f, column, err := odmFieldOf(mdv, item, ref, target, order, knownTypes, problems)
-			if err != nil {
-				return err
+			var f db.Field
+			var column *odmColumn
+			if isREDCapItem(item) {
+				var keep bool
+				f, column, keep = odmREDCapField(mdv, item, knownTypes, plan.firstEvent, plan.redcapWarned, problems)
+				if !keep {
+					plan.redcapSkipOIDs[item.oid] = true
+					continue
+				}
+			} else {
+				var err error
+				f, column, err = odmFieldOf(mdv, item, ref, target, order, knownTypes, problems)
+				if err != nil {
+					return err
+				}
 			}
 			// A checkbox arrives as one ItemDef per box (§3.6), and every one of them
 			// spells the same parent field: the parent is built once, its boxes are the
@@ -503,7 +574,9 @@ func (h *Handler) odmResolveInstrument(mdv *odmMetaDataVersion, plan *odmBuildPl
 				}
 				entries = append(entries, odmFieldEntry{position: hint, order: order, field: f, hasHint: hasHint})
 			}
-			plan.columns[item.oid] = column
+			if column != nil { // a REDCap descriptive field holds no value (§6.4)
+				plan.columns[item.oid] = column
+			}
 		}
 		for _, attrs := range def.statics { // description/header/transfer rows (§3.7)
 			order++
@@ -835,6 +908,16 @@ func (h *Handler) odmValidateDesign(ctx context.Context, d *stagedDesign, plan *
 	for _, inst := range d.Instruments {
 		for _, sf := range inst.Fields {
 			f := sf.field(0)
+			if plan.redcapWarned[f.FieldName] && f.BranchingLogic.String != "" {
+				// REDCap branching may name what CLARA has no field for — a form status
+				// (`[form_complete]`), a file upload. It is display-only here (GD-13), so
+				// the field keeps everything else and the report names the loss (§6.4).
+				if verr := validate.ValidateBranching(f.BranchingLogic.String, dc.resolves); verr != nil {
+					problems.add("", f.FieldName, "attribute_ignored", fmt.Sprintf(
+						"the branching logic %q of field %q is not imported: %s", f.BranchingLogic.String, f.FieldName, verr))
+					f.BranchingLogic = sql.NullString{}
+				}
+			}
 			if _, derr := h.validateFieldDesign(ctx, &f, f.ID, dc); derr != nil {
 				return problems.fatalRow("", f.FieldName, "validation_error", derr.msg)
 			}
@@ -1036,6 +1119,9 @@ func (h *Handler) odmLoadRecords(ctx context.Context, projectID int64, plan *odm
 				}
 				for _, item := range group.items {
 					column, ok := plan.columns[item.itemOID]
+					if !ok && plan.redcapSkipOIDs[item.itemOID] {
+						continue // a REDCap item the design left out and named there (§6.4)
+					}
 					if !ok {
 						// An unknown column is a per-record problem, not a failure of the
 						// document: this is how the data import reports an unknown key (§6.2).
@@ -1224,7 +1310,7 @@ func (h *Handler) auditODMImport(ctx context.Context, u *db.User, report *odmImp
 // odmArmNum is the arm an event belongs to: the extension's word first, then the
 // Category the exporter spells (§3.2), then 1.
 func odmArmNum(def *odmEventDef) int {
-	if raw := extStr(def.ext, "armNum"); raw != "" {
+	for _, raw := range []string{extStr(def.ext, "armNum"), def.redcap["ArmNum"]} {
 		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && n > 0 {
 			return n
 		}
@@ -1243,6 +1329,9 @@ func odmArmNum(def *odmEventDef) int {
 }
 
 func odmArmName(def *odmEventDef, armNum int) string {
+	if name := strings.TrimSpace(def.redcap["ArmName"]); name != "" {
+		return name
+	}
 	if def.category != "" && strings.HasPrefix(def.category, "Arm ") {
 		name := strings.TrimSpace(strings.TrimPrefix(def.category, "Arm "+strconv.Itoa(armNum)))
 		name = strings.TrimPrefix(name, "—")
@@ -1257,7 +1346,93 @@ func odmEventLabel(def *odmEventDef, unique string, armNum int) string {
 	if label := extStr(def.ext, "eventName"); label != "" {
 		return label
 	}
+	if label := strings.TrimSpace(def.redcap["EventName"]); label != "" {
+		return label // REDCap's event label, without the trailing blanks REDCap keeps
+	}
 	return strings.TrimSuffix(unique, "_arm_"+strconv.Itoa(armNum))
+}
+
+// redcapUniqueName is a REDCap event's redcap:UniqueEventName, or "" for any other
+// document's event.
+func (def *odmEventDef) redcapUniqueName() string {
+	return strings.TrimSpace(def.redcap["UniqueEventName"])
+}
+
+// redcapImpliedEvent is the event REDCap names for a project without events.
+const redcapImpliedEvent = "event_1_arm_1"
+
+// odmREDCapRepeating applies REDCap's repeating-instrument list (§6.4): each
+// (event, form) pair it names repeats. A REDCap project without events still names
+// the event its records live at (`event_1_arm_1`); CLARA keeps a repeating
+// instrument at an event, so that event is created — in arm 1, every instrument
+// mapped to it, as REDCap implies — exactly when something repeats there. A pair
+// naming a form or event the document does not declare is reported and skipped.
+func odmREDCapRepeating(study *odmStudy, plan *odmBuildPlan, instruments map[string]string,
+	repeating map[string][]string, problems *odmProblems) error {
+
+	d := plan.design
+	if len(study.redcapRepeatingForms) == 0 {
+		return nil
+	}
+	if d.totalEvents() == 0 {
+		for _, pair := range study.redcapRepeatingForms {
+			if _, _, exists := d.eventByUniqueName(pair.event); exists || pair.event == "" {
+				continue
+			}
+			if err := odmPutREDCapImpliedEvent(d, plan, pair.event, problems); err != nil {
+				return err
+			}
+		}
+	}
+	for _, pair := range study.redcapRepeatingForms {
+		instrument, known := instruments[pair.form]
+		if !known {
+			problems.add("", "", "element_ignored", fmt.Sprintf(
+				"REDCap repeats the form %q, which the document does not declare (REQ-ODM-053)", pair.form))
+			continue
+		}
+		if _, _, exists := d.eventByUniqueName(pair.event); !exists {
+			problems.add("", "", "element_ignored", fmt.Sprintf(
+				"REDCap repeats the form %q at the event %q, which the document does not declare (REQ-ODM-053)",
+				pair.form, pair.event))
+			continue
+		}
+		repeating[instrument] = append(repeating[instrument], pair.event)
+	}
+	return nil
+}
+
+// odmPutREDCapImpliedEvent creates the one event of a REDCap project without events
+// (`event_1_arm_1` → "Event 1" in arm 1) and maps every instrument to it.
+func odmPutREDCapImpliedEvent(d *stagedDesign, plan *odmBuildPlan, unique string, problems *odmProblems) error {
+	armNum := 1
+	label := unique
+	if i := strings.LastIndex(unique, "_arm_"); i > 0 {
+		if n, err := strconv.Atoi(unique[i+len("_arm_"):]); err == nil && n > 0 {
+			armNum = n
+			label = unique[:i]
+		}
+	}
+	label = strings.ReplaceAll(label, "_", " ")
+	if label != "" {
+		label = strings.ToUpper(label[:1]) + label[1:]
+	}
+	arm, err := odmPutArm(d, armNum, "", problems)
+	if err != nil {
+		return err
+	}
+	if _, ok := d.putEvent(arm.ID, db.Event{EventName: label, UniqueEventName: unique}); !ok {
+		return problems.fatalRow("", "", "dangling_ref",
+			fmt.Sprintf("the event %q has no arm %d to belong to", unique, armNum))
+	}
+	// REDCap's own event OID for it, so a record's StudyEventData lands there too.
+	plan.eventOIDs["Event."+unique] = unique
+	mapping := d.Mapping[armNum]
+	for _, inst := range d.Instruments {
+		mapping = mergeArmMapping(mapping, inst.Name, unique)
+	}
+	d.setMappingForArm(armNum, mapping)
+	return nil
 }
 
 // applyProjectExtension fills the project columns the extension carries (§3.1):

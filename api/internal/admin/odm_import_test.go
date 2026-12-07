@@ -932,3 +932,387 @@ func TestShippedODMAssetsMapEveryInstrument(t *testing.T) {
 		}
 	}
 }
+
+// redcapODM is a REDCap 17 export in miniature (§6.4): REDCap's namespace on the
+// root, form and event names in redcap:* attributes, display labels in Name (with
+// the trailing blank REDCap keeps), one item group per form section plus the "Form
+// Status" group, and the repeating list in GlobalVariables. With events=false it is
+// a project without events, whose repeating list still names event_1_arm_1.
+func redcapODM(name string, events bool) string {
+	protocol, eventDefs := "", ""
+	if events {
+		protocol = `<Protocol>
+    <StudyEventRef StudyEventOID="Event.dag_1_arm_1" OrderNumber="1" Mandatory="No"/>
+    <StudyEventRef StudyEventOID="Event.dag_2_arm_1" OrderNumber="2" Mandatory="No"/>
+   </Protocol>`
+		eventDefs = `<StudyEventDef OID="Event.dag_1_arm_1" Name="Dag 1 " Type="Common" Repeating="No" redcap:EventName="Dag 1 " redcap:CustomEventLabel="" redcap:UniqueEventName="dag_1_arm_1" redcap:ArmNum="1" redcap:ArmName="Arm 1" redcap:DayOffset="1" redcap:OffsetMin="0" redcap:OffsetMax="0">
+    <FormRef FormOID="Form.rmeq_87db54" OrderNumber="1" Mandatory="No" redcap:FormName="rmeq_87db54"/>
+    <FormRef FormOID="Form.series" OrderNumber="2" Mandatory="No" redcap:FormName="series"/>
+   </StudyEventDef>
+   <StudyEventDef OID="Event.dag_2_arm_1" Name="Dag 2" Type="Common" Repeating="No" redcap:EventName="Dag 2" redcap:CustomEventLabel="" redcap:UniqueEventName="dag_2_arm_1" redcap:ArmNum="1" redcap:ArmName="Arm 1" redcap:DayOffset="2" redcap:OffsetMin="0" redcap:OffsetMax="0">
+    <FormRef FormOID="Form.series" OrderNumber="1" Mandatory="No" redcap:FormName="series"/>
+   </StudyEventDef>`
+	}
+	repeatEvent := "event_1_arm_1"
+	if events {
+		repeatEvent = "dag_2_arm_1"
+	}
+	return `<?xml version="1.0" encoding="UTF-8" ?>
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:redcap="https://projectredcap.org" ODMVersion="1.3.1" FileOID="000-00-0000" FileType="Snapshot" Description="` + name + `" SourceSystem="REDCap" SourceSystemVersion="17.6.7">
+<Study OID="Project.` + name + `">
+<GlobalVariables>
+	<StudyName>` + name + `</StudyName>
+	<StudyDescription>This file contains the metadata of a REDCap project.</StudyDescription>
+	<ProtocolName>` + name + `</ProtocolName>
+	<redcap:SurveysEnabled>0</redcap:SurveysEnabled>
+	<redcap:RepeatingInstrumentsAndEvents>
+		<redcap:RepeatingInstruments>
+			<redcap:RepeatingInstrument redcap:UniqueEventName="` + repeatEvent + `" redcap:RepeatInstrument="series" redcap:CustomLabel="[series_description]"/>
+		</redcap:RepeatingInstruments>
+	</redcap:RepeatingInstrumentsAndEvents>
+</GlobalVariables>
+<MetaDataVersion OID="Metadata.` + name + `" Name="` + name + `" redcap:RecordIdField="record_id">
+   ` + protocol + `
+   ` + eventDefs + `
+	<FormDef OID="Form.rmeq_87db54" Name="R-MEQ" Repeating="No" redcap:FormName="rmeq_87db54">
+		<ItemGroupRef ItemGroupOID="rmeq_87db54.record_id" Mandatory="No"/>
+		<ItemGroupRef ItemGroupOID="rmeq_87db54.rmeq_87db54_complete" Mandatory="No"/>
+	</FormDef>
+	<FormDef OID="Form.series" Name="Series" Repeating="No" redcap:FormName="series">
+		<ItemGroupRef ItemGroupOID="series.series_description" Mandatory="No"/>
+		<ItemGroupRef ItemGroupOID="series.series_complete" Mandatory="No"/>
+	</FormDef>
+	<ItemGroupDef OID="rmeq_87db54.record_id" Name="R-MEQ" Repeating="No">
+		<ItemRef ItemOID="record_id" Mandatory="No" redcap:Variable="record_id"/>
+	</ItemGroupDef>
+	<ItemGroupDef OID="rmeq_87db54.rmeq_87db54_complete" Name="Form Status" Repeating="No">
+		<ItemRef ItemOID="rmeq_87db54_complete" Mandatory="No" redcap:Variable="rmeq_87db54_complete"/>
+	</ItemGroupDef>
+	<ItemGroupDef OID="series.series_description" Name="Series" Repeating="No">
+		<ItemRef ItemOID="series_description" Mandatory="No" redcap:Variable="series_description"/>
+	</ItemGroupDef>
+	<ItemGroupDef OID="series.series_complete" Name="Form Status" Repeating="No">
+		<ItemRef ItemOID="series_complete" Mandatory="No" redcap:Variable="series_complete"/>
+	</ItemGroupDef>
+	<ItemDef OID="record_id" Name="record_id" DataType="text" Length="999" redcap:Variable="record_id" redcap:FieldType="text">
+		<Question><TranslatedText>Record ID</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="rmeq_87db54_complete" Name="rmeq_87db54_complete" DataType="text" Length="1" redcap:Variable="rmeq_87db54_complete" redcap:FieldType="select" redcap:SectionHeader="Form Status">
+		<Question><TranslatedText>Complete?</TranslatedText></Question>
+		<CodeListRef CodeListOID="rmeq_87db54_complete.choices"/>
+	</ItemDef>
+	<ItemDef OID="series_description" Name="series_description" DataType="text" Length="999" redcap:Variable="series_description" redcap:FieldType="text">
+		<Question><TranslatedText>Series description</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="series_complete" Name="series_complete" DataType="text" Length="1" redcap:Variable="series_complete" redcap:FieldType="select" redcap:SectionHeader="Form Status">
+		<Question><TranslatedText>Complete?</TranslatedText></Question>
+		<CodeListRef CodeListOID="series_complete.choices"/>
+	</ItemDef>
+	<CodeList OID="rmeq_87db54_complete.choices" Name="rmeq_87db54_complete" DataType="text" redcap:Variable="rmeq_87db54_complete">
+		<CodeListItem CodedValue="0"><Decode><TranslatedText>Incomplete</TranslatedText></Decode></CodeListItem>
+		<CodeListItem CodedValue="2"><Decode><TranslatedText>Complete</TranslatedText></Decode></CodeListItem>
+	</CodeList>
+	<CodeList OID="series_complete.choices" Name="series_complete" DataType="text" redcap:Variable="series_complete">
+		<CodeListItem CodedValue="0"><Decode><TranslatedText>Incomplete</TranslatedText></Decode></CodeListItem>
+		<CodeListItem CodedValue="2"><Decode><TranslatedText>Complete</TranslatedText></Decode></CodeListItem>
+	</CodeList>
+</MetaDataVersion>
+</Study>
+</ODM>`
+}
+
+// A REDCap export imports under REDCap's own names (§6.4, REQ-ODM-067): forms by redcap:FormName,
+// events by redcap:UniqueEventName with the trimmed label, the repeating list applied,
+// and the form status items left to CLARA's own completion.
+func TestImportODMREDCapNamesAndRepeating(t *testing.T) {
+	e := newEnv(t)
+	admin := e.mustAdmin("odm-redcap@example.org")
+
+	t.Run("longitudinal", func(t *testing.T) {
+		rec := e.do("POST", "/api/v1/projects/import/odm", redcapODM("BATCAT", true), admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+		}
+		var report odmImportReport
+		e.decode(rec, &report)
+		want := []string{
+			"rmeq_87db54|record_id|text|choices=|vt=|matrix=|required=false|pos=1|branch=|pi=false|id=false|ok=false|min=|max=|calc=",
+			"series|series_description|text|choices=|vt=|matrix=|required=false|pos=1|branch=|pi=false|id=false|ok=false|min=|max=|calc=",
+			"map|1|rmeq_87db54|dag_1_arm_1|repeating=false",
+			"map|1|series|dag_1_arm_1|repeating=false",
+			"map|1|series|dag_2_arm_1|repeating=true",
+		}
+		if got := e.designDump(report.ProjectID); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("design differs\n want: %v\n got:  %v", want, got)
+		}
+		var events []struct {
+			UniqueEventName string `json:"unique_event_name"`
+			EventName       string `json:"event_name"`
+		}
+		e.decode(e.do("GET", "/api/v1/projects/"+itoa(report.ProjectID)+"/events", nil, admin), &events)
+		if len(events) != 2 || events[0].EventName != "Dag 1" || events[0].UniqueEventName != "dag_1_arm_1" {
+			t.Errorf("events = %+v, want Dag 1 / dag_1_arm_1 first", events)
+		}
+		for _, p := range report.Problems {
+			if p.Code == "name_renamed" || p.Code == "event_flattened" {
+				t.Errorf("a REDCap name needs no rewrite and a Common event no flattening: %+v", p)
+			}
+		}
+		statusNotes := 0
+		for _, p := range report.Problems {
+			if p.Code == "element_ignored" && strings.Contains(p.Message, "form status") {
+				statusNotes++
+			}
+		}
+		if statusNotes != 2 {
+			t.Errorf("form status notes = %d, want 2: %+v", statusNotes, report.Problems)
+		}
+	})
+
+	t.Run("without events", func(t *testing.T) {
+		rec := e.do("POST", "/api/v1/projects/import/odm", redcapODM("Incoming", false), admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+		}
+		var report odmImportReport
+		e.decode(rec, &report)
+		if report.Events != 1 {
+			t.Errorf("events = %d, want REDCap's implied event_1_arm_1", report.Events)
+		}
+		want := []string{
+			"rmeq_87db54|record_id|text|choices=|vt=|matrix=|required=false|pos=1|branch=|pi=false|id=false|ok=false|min=|max=|calc=",
+			"series|series_description|text|choices=|vt=|matrix=|required=false|pos=1|branch=|pi=false|id=false|ok=false|min=|max=|calc=",
+			"map|1|rmeq_87db54|event_1_arm_1|repeating=false",
+			"map|1|series|event_1_arm_1|repeating=true",
+		}
+		if got := e.designDump(report.ProjectID); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("design differs\n want: %v\n got:  %v", want, got)
+		}
+		var events []struct {
+			UniqueEventName string `json:"unique_event_name"`
+			EventName       string `json:"event_name"`
+		}
+		e.decode(e.do("GET", "/api/v1/projects/"+itoa(report.ProjectID)+"/events", nil, admin), &events)
+		if len(events) != 1 || events[0].EventName != "Event 1" {
+			t.Errorf("events = %+v, want one \"Event 1\"", events)
+		}
+	})
+
+	t.Run("without events and nothing repeating", func(t *testing.T) {
+		doc := strings.Replace(redcapODM("Routing", false),
+			`<redcap:RepeatingInstrument redcap:UniqueEventName="event_1_arm_1" redcap:RepeatInstrument="series" redcap:CustomLabel="[series_description]"/>`, "", 1)
+		rec := e.do("POST", "/api/v1/projects/import/odm", doc, admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+		}
+		var report odmImportReport
+		e.decode(rec, &report)
+		if report.Events != 0 {
+			t.Errorf("events = %d: a REDCap project without events and without repetition stays without events", report.Events)
+		}
+	})
+}
+
+// redcapFieldsODM is one REDCap form holding a field of every kind REDCap's ODM
+// export writes (§6.4), spelt exactly as REDCap 17 spells them: the label in
+// Question, the rest in redcap:* attributes, a checkbox as one item per box with
+// the whole choice list on the box's CodeList, a soft min/max RangeCheck with its
+// ErrorMessage, and one item group per section.
+func redcapFieldsODM() string {
+	yes := `<CodeListItem CodedValue="1"><Decode><TranslatedText>Checked</TranslatedText></Decode></CodeListItem>
+		<CodeListItem CodedValue="0"><Decode><TranslatedText>Unchecked</TranslatedText></Decode></CodeListItem>`
+	scale := `<CodeListItem CodedValue="0"><Decode><TranslatedText>Never</TranslatedText></Decode></CodeListItem>
+		<CodeListItem CodedValue="1"><Decode><TranslatedText>Often</TranslatedText></Decode></CodeListItem>`
+	return `<?xml version="1.0" encoding="UTF-8" ?>
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" xmlns:redcap="https://projectredcap.org" ODMVersion="1.3.1" FileOID="000-00-0000" FileType="Snapshot" SourceSystem="REDCap">
+<Study OID="Project.Fields">
+<GlobalVariables><StudyName>Fields</StudyName><StudyDescription>x</StudyDescription><ProtocolName>Fields</ProtocolName></GlobalVariables>
+<MetaDataVersion OID="Metadata.Fields" Name="Fields" redcap:RecordIdField="record_id">
+	<FormDef OID="Form.transfers" Name="Transfers" Repeating="No" redcap:FormName="transfers">
+		<ItemGroupRef ItemGroupOID="transfers.record_id" Mandatory="No"/>
+		<ItemGroupRef ItemGroupOID="transfers.transfer_date" Mandatory="No"/>
+		<ItemGroupRef ItemGroupOID="transfers.gad_1" Mandatory="No"/>
+	</FormDef>
+	<ItemGroupDef OID="transfers.record_id" Name="Transfers" Repeating="No">
+		<ItemRef ItemOID="record_id" Mandatory="No" redcap:Variable="record_id"/>
+		<ItemRef ItemOID="intro" Mandatory="No" redcap:Variable="intro"/>
+		<ItemRef ItemOID="mrn" Mandatory="No" redcap:Variable="mrn"/>
+		<ItemRef ItemOID="comment" Mandatory="No" redcap:Variable="comment"/>
+		<ItemRef ItemOID="active" Mandatory="No" redcap:Variable="active"/>
+		<ItemRef ItemOID="rek_doc" Mandatory="No" redcap:Variable="rek_doc"/>
+	</ItemGroupDef>
+	<ItemGroupDef OID="transfers.transfer_date" Name=" The following fields are filled out by FIONA." Repeating="No">
+		<ItemRef ItemOID="transfer_date" Mandatory="No" redcap:Variable="transfer_date"/>
+		<ItemRef ItemOID="transfer_error___1" Mandatory="No" redcap:Variable="transfer_error"/>
+		<ItemRef ItemOID="transfer_error___2" Mandatory="No" redcap:Variable="transfer_error"/>
+		<ItemRef ItemOID="num_files" Mandatory="No" redcap:Variable="num_files"/>
+	</ItemGroupDef>
+	<ItemGroupDef OID="transfers.gad_1" Name="GAD" Repeating="No">
+		<ItemRef ItemOID="gad_1" Mandatory="No" redcap:Variable="gad_1"/>
+		<ItemRef ItemOID="gad_2" Mandatory="No" redcap:Variable="gad_2"/>
+	</ItemGroupDef>
+	<ItemDef OID="record_id" Name="record_id" DataType="text" Length="999" redcap:Variable="record_id" redcap:FieldType="text">
+		<Question><TranslatedText>Record ID</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="intro" Name="intro" DataType="text" Length="999" redcap:Variable="intro" redcap:FieldType="descriptive">
+		<Question><TranslatedText>Please fill out this form.</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="mrn" Name="mrn" DataType="text" Length="999" redcap:Variable="mrn" redcap:FieldType="text" redcap:Identifier="y" redcap:RequiredField="y">
+		<Question><TranslatedText>MRN</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="comment" Name="comment" DataType="text" Length="999" redcap:Variable="comment" redcap:FieldType="textarea" redcap:BranchingLogic="[active] = &#039;1&#039;">
+		<Question><TranslatedText>Comment</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="active" Name="active" DataType="boolean" Length="1" redcap:Variable="active" redcap:FieldType="yesno" redcap:CustomAlignment="RH">
+		<Question><TranslatedText>Active?</TranslatedText></Question>
+		<CodeListRef CodeListOID="active.choices"/>
+	</ItemDef>
+	<ItemDef OID="rek_doc" Name="rek_doc" DataType="text" Length="999" redcap:Variable="rek_doc" redcap:FieldType="file">
+		<Question><TranslatedText>REK document</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="transfer_date" Name="transfer_date" DataType="partialDatetime" Length="999" redcap:Variable="transfer_date" redcap:FieldType="text" redcap:TextValidationType="date_dmy" redcap:FieldNote="automatically filled in" redcap:SectionHeader=" The following fields are filled out by FIONA." redcap:FieldAnnotation="@READONLY">
+		<Question><TranslatedText>Transfer date</TranslatedText></Question>
+	</ItemDef>
+	<ItemDef OID="transfer_error___1" Name="transfer_error___1" DataType="boolean" Length="1" redcap:Variable="transfer_error" redcap:FieldType="checkbox" redcap:FieldAnnotation="@READONLY">
+		<Question><TranslatedText>Transfer errors</TranslatedText></Question>
+		<CodeListRef CodeListOID="transfer_error___1.choices"/>
+	</ItemDef>
+	<ItemDef OID="transfer_error___2" Name="transfer_error___2" DataType="boolean" Length="1" redcap:Variable="transfer_error" redcap:FieldType="checkbox" redcap:FieldAnnotation="@READONLY">
+		<Question><TranslatedText>Transfer errors</TranslatedText></Question>
+		<CodeListRef CodeListOID="transfer_error___2.choices"/>
+	</ItemDef>
+	<ItemDef OID="num_files" Name="num_files" DataType="integer" Length="999" redcap:Variable="num_files" redcap:FieldType="text" redcap:TextValidationType="int" redcap:BranchingLogic="[transfers_complete] = &#039;2&#039;">
+		<Question><TranslatedText>Number of files</TranslatedText></Question>
+		<RangeCheck Comparator="GE" SoftHard="Soft">
+			<CheckValue>0</CheckValue>
+			<ErrorMessage><TranslatedText>The value is below the suggested minimum of 0.</TranslatedText></ErrorMessage>
+		</RangeCheck>
+	</ItemDef>
+	<ItemDef OID="gad_1" Name="gad_1" DataType="text" Length="1" redcap:Variable="gad_1" redcap:FieldType="radio" redcap:MatrixGroupName="gad_7">
+		<Question><TranslatedText>1. Nervous</TranslatedText></Question>
+		<CodeListRef CodeListOID="gad_1.choices"/>
+	</ItemDef>
+	<ItemDef OID="gad_2" Name="gad_2" DataType="text" Length="1" redcap:Variable="gad_2" redcap:FieldType="radio" redcap:MatrixGroupName="gad_7">
+		<Question><TranslatedText>2. Worrying</TranslatedText></Question>
+		<CodeListRef CodeListOID="gad_2.choices"/>
+	</ItemDef>
+	<CodeList OID="active.choices" Name="active" DataType="boolean" redcap:Variable="active">
+		<CodeListItem CodedValue="1"><Decode><TranslatedText>Yes</TranslatedText></Decode></CodeListItem>
+		<CodeListItem CodedValue="0"><Decode><TranslatedText>No</TranslatedText></Decode></CodeListItem>
+	</CodeList>
+	<CodeList OID="transfer_error___1.choices" Name="transfer_error___1" DataType="boolean" redcap:Variable="transfer_error" redcap:CheckboxChoices="1, Anonymization error | 2, Send error">
+		` + yes + `
+	</CodeList>
+	<CodeList OID="transfer_error___2.choices" Name="transfer_error___2" DataType="boolean" redcap:Variable="transfer_error" redcap:CheckboxChoices="1, Anonymization error | 2, Send error">
+		` + yes + `
+	</CodeList>
+	<CodeList OID="gad_1.choices" Name="gad_1" DataType="text" redcap:Variable="gad_1">
+		` + scale + `
+	</CodeList>
+	<CodeList OID="gad_2.choices" Name="gad_2" DataType="text" redcap:Variable="gad_2">
+		` + scale + `
+	</CodeList>
+</MetaDataVersion>
+</Study>
+<ClinicalData StudyOID="Project.Fields" MetaDataVersionOID="Metadata.Fields">
+	<SubjectData SubjectKey="1" redcap:RecordIdentifier="1">
+		<StudyEventData StudyEventOID="Event.event_1_arm_1" StudyEventRepeatKey="1" redcap:UniqueEventName="event_1_arm_1">
+			<FormData FormOID="Form.transfers" FormRepeatKey="1">
+				<ItemGroupData ItemGroupOID="transfers.record_id" ItemGroupRepeatKey="1">
+					<ItemData ItemOID="record_id" Value="1"/>
+					<ItemData ItemOID="rek_doc" Value="1234"/>
+				</ItemGroupData>
+				<ItemGroupData ItemGroupOID="transfers.transfer_date" ItemGroupRepeatKey="1">
+					<ItemData ItemOID="transfer_error___1" Value="1"/>
+					<ItemData ItemOID="transfer_error___2" Value="0"/>
+					<ItemData ItemOID="num_files" Value="12"/>
+				</ItemGroupData>
+				<ItemGroupData ItemGroupOID="transfers.gad_1" ItemGroupRepeatKey="1">
+					<ItemData ItemOID="gad_1" Value="1"/>
+				</ItemGroupData>
+			</FormData>
+		</StudyEventData>
+	</SubjectData>
+</ClinicalData>
+</ODM>`
+}
+
+// A REDCap field imports as the REDCap field it is (§6.4): its type, label, note,
+// section header, matrix group, branching logic, annotation, validation and bounds,
+// required and identifier flags, through the dictionary import's own conversion.
+func TestImportODMREDCapFieldAttributes(t *testing.T) {
+	e := newEnv(t)
+	admin := e.mustAdmin("odm-redcap-fields@example.org")
+
+	rec := e.do("POST", "/api/v1/projects/import/odm", redcapFieldsODM(), admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var report odmImportReport
+	e.decode(rec, &report)
+
+	rows, err := e.Store.DB.QueryContext(context.Background(),
+		`SELECT field_name, field_type, COALESCE(field_label,''), COALESCE(field_note,''),
+		        COALESCE(section_header,''), COALESCE(choices,''), COALESCE(validation_type,''),
+		        COALESCE(validation_format,''), COALESCE(validation_min,''), COALESCE(matrix_group,''),
+		        COALESCE(branching_logic,''), COALESCE(field_annotation,''), required, direct_identifier
+		 FROM fields WHERE project_id = ? ORDER BY position`, report.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var name, kind, label, note, section, choices, vt, vf, vmin, matrix, branch, annotation string
+		var required, identifier bool
+		if err := rows.Scan(&name, &kind, &label, &note, &section, &choices, &vt, &vf, &vmin, &matrix,
+			&branch, &annotation, &required, &identifier); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s|%s|label=%s|note=%s|section=%s|choices=%s|vt=%s|vf=%s|min=%s|matrix=%s|branch=%s|ann=%s|req=%v|id=%v",
+			name, kind, label, note, section, choices, vt, vf, vmin, matrix, branch, annotation, required, identifier))
+	}
+	want := []string{
+		"record_id|text|label=Record ID|note=|section=|choices=|vt=|vf=|min=|matrix=|branch=|ann=|req=false|id=false",
+		"intro|description|label=Please fill out this form.|note=|section=|choices=|vt=|vf=|min=|matrix=|branch=|ann=|req=false|id=false",
+		"mrn|text|label=MRN|note=|section=|choices=|vt=|vf=|min=|matrix=|branch=|ann=|req=true|id=true",
+		"comment|notes|label=Comment|note=|section=|choices=|vt=|vf=|min=|matrix=|branch=[active] = '1'|ann=|req=false|id=false",
+		"active|yesno|label=Active?|note=|section=|choices=1$Yes##0$No|vt=|vf=|min=|matrix=|branch=|ann=|req=false|id=false",
+		"transfer_date|text|label=Transfer date|note=automatically filled in|section=The following fields are filled out by FIONA.|choices=|vt=date|vf=d-m-Y|min=|matrix=|branch=|ann=@READONLY|req=false|id=false",
+		"transfer_error|checkbox|label=Transfer errors|note=|section=|choices=1$Anonymization error##2$Send error|vt=|vf=|min=|matrix=|branch=|ann=@READONLY|req=false|id=false",
+		"num_files|text|label=Number of files|note=|section=|choices=|vt=integer|vf=|min=0|matrix=|branch=|ann=|req=false|id=false",
+		"gad_1|matrix|label=1. Nervous|note=|section=|choices=0$Never##1$Often|vt=|vf=|min=|matrix=gad_7|branch=|ann=|req=false|id=false",
+		"gad_2|matrix|label=2. Worrying|note=|section=|choices=0$Never##1$Often|vt=|vf=|min=|matrix=gad_7|branch=|ann=|req=false|id=false",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("fields differ\n want:\n%s\n got:\n%s", strings.Join(want, "\n"), strings.Join(got, "\n"))
+	}
+
+	// The record's values land in those fields: the checkbox's boxes in its value
+	// columns, the file upload's value passed over without a per-record complaint.
+	if report.RecordsAdded != 1 || report.RecordsFailed != 0 {
+		t.Errorf("records added/failed = %d/%d: %+v", report.RecordsAdded, report.RecordsFailed, report.Problems)
+	}
+	values := strings.Join(e.valueDump(report.ProjectID), "\n")
+	for _, v := range []string{"transfer_error___1=1", "num_files=12", "gad_1=1"} {
+		if !strings.Contains(values, v) {
+			t.Errorf("value %s missing:\n%s", v, values)
+		}
+	}
+	for _, p := range report.Problems {
+		if p.Code == "unknown_item" {
+			t.Errorf("no item of a REDCap document is unknown: %+v", p)
+		}
+	}
+	notes := map[string]bool{}
+	for _, p := range report.Problems {
+		notes[p.Code+"|"+p.Field] = true
+	}
+	// num_files' branching names REDCap's form status, which is no field here: the
+	// logic is dropped and named, the field and the import stand.
+	for _, want := range []string{"element_ignored|rek_doc", "attribute_ignored|active", "attribute_ignored|num_files"} {
+		if !notes[want] {
+			t.Errorf("report lacks %s: %+v", want, report.Problems)
+		}
+	}
+}
