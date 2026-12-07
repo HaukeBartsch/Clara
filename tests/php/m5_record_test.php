@@ -791,6 +791,14 @@ describe('record view (§8, REQ-UI-025…027)', function (): void {
         assert_not_contains('name="value[record_id]"', $body);
         assert_not_contains('name="value[dbl]"', $body, 'a calculated field is never an input');
         assert_contains('clara-required', $body);
+        // REQ-UI-092 (§3.9): the required mark is announced as a word inside the label, the
+        // pre-submit check names the field by its label, and the hint is a live region the input
+        // lists — present while empty, never display:none.
+        assert_contains('<span class="clara-required" aria-hidden="true"> *</span><span class="visually-hidden"> (required)</span>', $body);
+        assert_contains('data-clara-label="Age"', $body);
+        assert_contains('<div class="small text-warning-emphasis" id="f-age-hint" data-clara-hint aria-live="polite"></div>', $body);
+        assert_true(preg_match('/name="value\[age\]"[^>]*aria-describedby="f-age-hint"/', $body) === 1, 'aria-describedby on the age input');
+        assert_not_contains('aria-invalid', $body, 'nothing was rejected');
         assert_contains('name="completion"', $body);
         assert_contains('<option value="some_data" selected', $body);
         // The dropdown offers the four states in the dashboard's order (§8.5).
@@ -1203,6 +1211,9 @@ describe('saving and deleting (§8.6, §8.7)', function (): void {
         assert_same(200, $response->status());
         assert_contains('TYPE_INVALID — value &#039;abc&#039; is not a valid integer', $response->body());
         assert_contains('name="value[age]" value="abc"', $response->body(), 'the user keeps what they typed');
+        // The reason is announced with its control, which is exposed as invalid (§3.9, REQ-UI-092).
+        assert_contains('id="f-age-error" data-clara-error', $response->body());
+        assert_true(preg_match('/name="value\[age\]"[^>]*aria-describedby="f-age-error f-age-hint" aria-invalid="true"/', $response->body()) === 1, 'aria-describedby on the age input');
         assert_contains('name="was[age]" value="42"', $response->body(), 'the baseline stays the stored value');
         assert_contains('Nothing was saved', $response->body());
         assert_same(0, m5_count('PUT', '/completion'));
@@ -1529,8 +1540,8 @@ describe('checkboxes in data entry (REQ-DB-042, REQ-UI-025)', function (): void 
         $body = m5_post('/projects/3/records/8DISC001',
             m5_save_fields(['habits___2' => '7'], ['habits___1' => '1', 'habits___2' => '', 'habits___3' => '']), 'save')->body();
 
-        assert_contains('data-clara-choice="habits___1" data-clara-choices="1$Smoking">', $body, 'unchecked by the user, not re-checked from storage');
-        assert_contains('data-clara-choice="habits___2" data-clara-choices="1$Drinking" checked>', $body);
+        assert_contains('data-clara-choice="habits___1" data-clara-choices="1$Smoking" aria-invalid="true">', $body, 'unchecked by the user, not re-checked from storage');
+        assert_contains('data-clara-choice="habits___2" data-clara-choices="1$Drinking" aria-invalid="true" checked>', $body, 'every box of a rejected group is exposed as invalid (§3.9)');
         assert_contains('clara-field clara-field-invalid" data-clara-field="habits"', $body);
         assert_contains('must be 0 or 1', $body);
     });
@@ -1586,7 +1597,7 @@ describe('yes/no and notes fields in data entry (REQ-DB-043/044, REQ-UI-025)', f
         assert_contains('for="f-consent-1">No</label>', $body);
         assert_contains('data-clara-field="consent" data-clara-type="yesno"', $body);
         assert_contains('data-clara-choices="1$Yes##0$No"', $body, 'branching resolves the stored labels');
-        assert_contains('name="value[remarks]" rows="5">' . "\n" . "Line one\nline &lt;two&gt;</textarea>", $body);
+        assert_contains('name="value[remarks]" rows="5" aria-describedby="f-remarks-hint">' . "\n" . "Line one\nline &lt;two&gt;</textarea>", $body);
         assert_contains('name="was[remarks]" value="Line one' . "\n" . 'line &lt;two&gt;"', $body);
     });
 

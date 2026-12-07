@@ -261,8 +261,9 @@ $multiArm = count(array_unique(array_column($table['columns'], 'arm_num'))) > 1;
 
         <?php if ($canEdit): ?>
             <!-- The required-field check before submission (REQ-VAL-028): advisory, and a partly
-                 filled instrument can still be saved (GD-14). Filled by record.js. -->
-            <div class="alert alert-warning py-2 mt-3 d-none" data-clara-required-warning role="alert"></div>
+                 filled instrument can still be saved (GD-14). Filled by record.js, which moves focus
+                 here — so no role="alert", which would read it twice (§3.9, REQ-UI-092). -->
+            <div class="alert alert-warning py-2 mt-3 d-none" data-clara-required-warning tabindex="-1"></div>
             <div class="mt-3">
                 <button class="btn btn-sm btn-primary" type="submit" data-clara-save><?= View::e($view->t('record.save')) ?></button>
             </div>

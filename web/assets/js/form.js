@@ -21,12 +21,13 @@
 //    hints as the user types; the API decides (REQ-VAL-001).
 // 3. Required fields (REQ-VAL-028): a submit with visible required fields empty is held
 //    once with the list — a checkbox is empty while none of its boxes is checked; the second
-//    click saves anyway — partial records are first-class (GD-14, ASM-VAL-3).
+//    click saves anyway — partial records are first-class (GD-14, ASM-VAL-3). The list names
+//    each field by its label, as a link to it, and takes focus (§3.9, REQ-UI-092).
 // 4. Small things: clearing a radio, the browser timezone for date values (GD-16), and the
 //    "now" shortcut beside a date/date-time field (REQ-UI-072).
 
 import { compileBranching } from "./branching.js"
-import { t } from "../app.js"
+import { el, t } from "../app.js"
 
 // --- shared state ---
 
@@ -170,9 +171,10 @@ export function wireHints(form) {
     if (!wrapper || wrapper.dataset.claraType !== "text") return
     const hint = wrapper.querySelector("[data-clara-hint]")
     if (!hint) return
+    // The hint is a polite live region (§3.9): written only when it changes, so a screen
+    // reader announces a new hint once rather than on every keystroke.
     const text = hintFor(wrapper, fieldValue(form, wrapper))
-    hint.textContent = text
-    hint.classList.toggle("d-none", text === "")
+    if (hint.textContent !== text) hint.textContent = text
   }
   form.addEventListener("input", check)
   form.addEventListener("change", check)
@@ -180,24 +182,49 @@ export function wireHints(form) {
 
 // --- 3. required fields ---
 
+// The field's first control: where a link in the warning sends focus.
+const firstControl = (wrapper) => wrapper.querySelector("input:not([type=hidden]), select, textarea")
+
+// The warning's sentence with each missing field as a link to it, named by its label (§3.9);
+// the translation keeps {fields} where the list goes, as login.php's {link} does.
+const missingList = (missing) => {
+  const [before, after = ""] = t("record.required_missing").split("{fields}")
+  const links = missing.flatMap((wrapper, index) => {
+    const control = firstControl(wrapper)
+    const label = wrapper.dataset.claraLabel || wrapper.dataset.claraField
+    const link = control
+      ? el("a", { href: control.id ? "#" + control.id : "#", class: "alert-link" }, label)
+      : el("span", null, label)
+    if (control) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault()
+        control.focus()
+      })
+    }
+    return index === 0 ? [link] : [", ", link]
+  })
+  return [before, ...links, after]
+}
+
 export function wireRequired(form) {
   const warning = form.querySelector("[data-clara-required-warning]")
   if (!warning) return
   let heldFor = null
 
   form.addEventListener("submit", (event) => {
+    for (const marked of form.querySelectorAll(".clara-field-missing")) marked.classList.remove("clara-field-missing")
     const missing = []
     for (const wrapper of form.querySelectorAll("[data-clara-required='1']")) {
       if (wrapper.closest(".d-none")) continue // hidden by branching: not asked for
       const boxes = [...wrapper.querySelectorAll("input[type=checkbox][data-clara-choice]")]
       if (boxes.length > 0) {
-        if (!boxes.some((box) => box.checked)) missing.push(wrapper.dataset.claraField)
+        if (!boxes.some((box) => box.checked)) missing.push(wrapper)
         continue
       }
       if (!form.elements.namedItem("value[" + wrapper.dataset.claraField + "]")) continue
-      if (fieldValue(form, wrapper) === "") missing.push(wrapper.dataset.claraField)
+      if (fieldValue(form, wrapper) === "") missing.push(wrapper)
     }
-    const signature = missing.join(",")
+    const signature = missing.map((wrapper) => wrapper.dataset.claraField).join(",")
     if (missing.length === 0 || heldFor === signature) {
       warning.classList.add("d-none")
       return
@@ -205,11 +232,11 @@ export function wireRequired(form) {
     // Held once: the user sees what is missing and may save the partial form on the next click.
     event.preventDefault()
     heldFor = signature
-    warning.textContent = t("record.required_missing", { fields: missing.join(", ") })
+    warning.replaceChildren(...missingList(missing))
     warning.classList.remove("d-none")
-    for (const name of missing) {
-      form.querySelector(`[data-clara-field="${CSS.escape(name)}"]`)?.classList.add("clara-field-missing")
-    }
+    for (const wrapper of missing) wrapper.classList.add("clara-field-missing")
+    // Focus reads the list once, where the user acts next (§3.9); it carries no role="alert".
+    warning.focus()
   })
 }
 

@@ -612,7 +612,7 @@ describe('public survey page (§8.8, REQ-UI-028)', function (): void {
             ['value' => ['symptoms___1' => '1', 'symptoms___2' => '5'], 'was' => []]))->dispatch()->body();
 
         assert_contains('name="value[symptoms___1]" value="1"', $body);
-        assert_contains('data-clara-choice="symptoms___1" data-clara-choices="1$Cough" checked>', $body);
+        assert_contains('data-clara-choice="symptoms___1" data-clara-choices="1$Cough" aria-invalid="true" checked>', $body);
         assert_contains('clara-field-invalid" data-clara-field="symptoms"', $body);
         assert_contains('must be 0 or 1', $body);
         assert_not_contains('symptoms___2: CHOICE_INVALID', $body, 'beside the checkbox, not in the general line');

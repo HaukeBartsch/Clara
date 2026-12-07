@@ -126,7 +126,7 @@ test.describe("checkbox fields (REQ-DB-042)", () => {
 
     // A required checkbox is empty while no box is checked (REQ-VAL-028).
     await form.locator("[data-clara-save]").click()
-    await expect(form.locator("[data-clara-required-warning]")).toContainText("habits")
+    await expect(form.locator("[data-clara-required-warning]")).toContainText("Habits")
     await box("Smoking").check()
     await box("Sports").check()
     await page.fill("#f-cigs", "5")

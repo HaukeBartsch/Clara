@@ -880,9 +880,19 @@ svg.counter {
   filter: invert(1);
 }
 
+/* A required field the pre-submit check found empty (§3.9, REQ-UI-092): a bar on the leading
+   edge that shows on radio and checkbox groups too — a matrix row carries it on its first cell —
+   in the warning's text colour, which holds at least 3:1 against the page on every theme. The
+   warning names the fields, so colour is never the only cue. */
+.clara-field-missing:not(tr),
+tr.clara-field-missing > :first-child {
+  box-shadow: inset 3px 0 0 var(--bs-warning-text-emphasis);
+  padding-left: 0.5rem;
+}
+
 .clara-field-missing .form-control,
 .clara-field-missing .form-select {
-  border-color: var(--bs-warning);
+  border-color: var(--bs-warning-text-emphasis);
 }
 
 .clara-field-invalid .form-label {

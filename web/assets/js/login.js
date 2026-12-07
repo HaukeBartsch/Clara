@@ -14,6 +14,29 @@ ready(() => {
   const form = document.querySelector("form[data-clara-source-picker]")
   if (!form) return
 
+  // Moving is not choosing (WCAG 3.2.2, REQ-UI-092, User_Interface_Design.md §2.2): in a native
+  // radio group the arrow keys check the next radio, which would submit the form on the first
+  // press and reload the page under a keyboard user. Here the arrow keys, Home and End only move
+  // focus between the tiles; Space (natively), Enter or a click choose, and choosing submits.
+  const radios = [...form.querySelectorAll("input[type=radio][name=source]")]
+  const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+  form.addEventListener("keydown", (event) => {
+    const index = radios.indexOf(event.target)
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return
+    const step = steps[event.key]
+    const target = step !== undefined ? radios[(index + step + radios.length) % radios.length]
+      : event.key === "Home" ? radios[0]
+        : event.key === "End" ? radios[radios.length - 1]
+          : null
+    if (target) {
+      event.preventDefault()
+      target.focus()
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      event.target.click()
+    }
+  })
+
   form.addEventListener("change", () => {
     // REQ-UI-042 asks for the entered credentials to be cleared when the selection
     // changes: a password typed for one institution must not still be sitting in the form

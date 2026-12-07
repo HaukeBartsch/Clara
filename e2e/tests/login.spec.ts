@@ -156,6 +156,30 @@ test.describe("login through a named source (§2.9)", () => {
     await expect(page.locator(".clara-sources")).toHaveClass(/clara-sources-chosen/)
   })
 
+  test("the arrow keys move between names without choosing one; Enter chooses", async ({ page }) => {
+    // WCAG 3.2.2 (REQ-UI-092, §2.2): in a native radio group an arrow key checks the next name,
+    // and choosing submits — so a keyboard user could not get past the first neighbour.
+    await page.goto("/login")
+    const radios = page.locator("form[data-clara-source-picker] input[type=radio]")
+
+    await radios.nth(0).focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(radios.nth(1)).toBeFocused()
+    await page.keyboard.press("End")
+    await expect(radios.nth(3)).toBeFocused()
+    await page.keyboard.press("Home")
+    await expect(radios.nth(0)).toBeFocused()
+    await page.keyboard.press("ArrowLeft")
+    await expect(radios.nth(3)).toBeFocused()
+    // Moving chose nothing and loaded nothing.
+    await expect(page.locator("form[data-clara-source-picker] input[type=radio]:checked")).toHaveCount(0)
+    await expect(credentialForm(page)).toHaveCount(0)
+
+    await page.keyboard.press("Enter")
+    await expect(credentialForm(page)).toBeVisible()
+    await expect(sourceRadio(page, "Local")).toBeChecked()
+  })
+
   test("a provider that cannot be reached leads back to the picker, not into a loop", async ({ page }) => {
     // PingFed is that name's only source, so choosing it starts the provider's round trip at
     // once (REQ-AUTH-066); the dev stack's default issuer never answers, so discovery fails.

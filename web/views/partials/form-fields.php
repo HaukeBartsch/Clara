@@ -64,17 +64,33 @@ $historyButton = static fn (string $name, string $class = ''): string =>
     . '" title="' . View::e($view->t('record.history.title')) . '"><span class="clara-icon clara-icon-history" aria-hidden="true"></span></button>';
 
 /**
+ * The required mark (REQ-VAL-028, §3.9 REQ-UI-092): the visible asterisk is decoration; the word
+ * beside it, visually hidden, is part of the label and so of the name of the control or group the
+ * label names — a screen reader announces "required" with the field.
+ */
+$requiredMark = static fn (array $field): string => !empty($field['required'])
+    ? '<span class="clara-required" aria-hidden="true"> *</span><span class="visually-hidden"> ('
+        . View::e($view->t('record.required')) . ')</span>'
+    : '';
+
+/** A label as one line of plain text, for messages that name the field (§3.9) and matrix radios. */
+$plainLabel = static fn (array $field): string =>
+    trim((string) preg_replace('/\s+/u', ' ', (string) ($field['field_label'] ?? ''))) ?: (string) ($field['field_name'] ?? '');
+
+/**
  * The attributes record.js reads for the advisory checks and the evaluator (§8.4). A field the
  * page shows without an input — read-only, calculated, the identifier — carries its value for
  * the evaluator in `data-clara-value`; it is already on the page as text.
  */
-$fieldAttrs = static function (array $field, ?string $staticValue = null) use ($patterns, $formats): string {
+$fieldAttrs = static function (array $field, ?string $staticValue = null) use ($patterns, $formats, $plainLabel): string {
     $vt = (string) ($field['validation_type'] ?? '');
     $attrs = [
         'data-clara-field' => (string) ($field['field_name'] ?? ''),
         'data-clara-type' => (string) ($field['field_type'] ?? ''),
         'data-clara-branching' => (string) ($field['branching_logic'] ?? ''),
         'data-clara-required' => !empty($field['required']) ? '1' : '',
+        // The required-field check names a missing field by its label, never its variable (§3.9).
+        'data-clara-label' => !empty($field['required']) ? $plainLabel($field) : '',
         'data-clara-validation' => $vt,
         'data-clara-min' => (string) ($field['validation_min'] ?? ''),
         'data-clara-max' => (string) ($field['validation_max'] ?? ''),
@@ -113,17 +129,24 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                 </tr></thead>
                 <tbody>
                 <?php foreach ($item['fields'] as $field): ?>
-                    <?php $name = (string) $field['field_name']; $value = $shown($name); $rowEditable = $canEdit && !DataEntry::isReadonly($field); ?>
+                    <?php
+                    $name = (string) $field['field_name'];
+                    $value = $shown($name);
+                    $rowEditable = $canEdit && !DataEntry::isReadonly($field);
+                    $rowError = isset($errors[$name]);
+                    // Each radio names its row and choice; a required row says so in that name (§3.9).
+                    $rowName = $plainLabel($field) . (!empty($field['required']) ? ' (' . $view->t('record.required') . ')' : '');
+                    ?>
                     <tr<?= $fieldAttrs($field, $rowEditable ? null : $value) ?>>
                         <th scope="row" class="fw-normal">
-                            <?= View::lines($field['field_label'] ?? $name) ?><?php if (!empty($field['required'])): ?><span class="clara-required" aria-hidden="true"> *</span><?php endif; ?>
-                            <?php if (isset($errors[$name])): ?><div class="text-danger small" data-clara-error><?= View::e($errors[$name]) ?></div><?php endif; ?>
+                            <?= View::lines($field['field_label'] ?? $name) ?><?= $requiredMark($field) ?>
+                            <?php if ($rowError): ?><div class="text-danger small" id="f-<?= View::e($name) ?>-error" data-clara-error><?= View::e($errors[$name]) ?></div><?php endif; ?>
                         </th>
                         <?php foreach ($item['choices'] as $choice): ?>
                             <td class="text-center">
                                 <?php if ($rowEditable): ?>
                                     <input class="form-check-input" type="radio" name="value[<?= View::e($name) ?>]" value="<?= View::e($choice['code']) ?>"
-                                           aria-label="<?= View::e(($field['field_label'] ?? $name) . ': ' . $choice['label']) ?>"<?= $value === $choice['code'] ? ' checked' : '' ?>>
+                                           aria-label="<?= View::e($rowName . ': ' . $choice['label']) ?>"<?= $rowError ? ' aria-describedby="f-' . View::e($name) . '-error" aria-invalid="true"' : '' ?><?= $value === $choice['code'] ? ' checked' : '' ?>>
                                 <?php elseif ($value === $choice['code']): ?>
                                     <span aria-label="<?= View::e($choice['label']) ?>">●</span>
                                 <?php endif; ?>
@@ -159,6 +182,12 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
     // A rejected box's reason belongs to its checkbox (REQ-DB-042).
     $error = implode('; ', array_values(array_intersect_key($errors,
         array_flip(array_merge([$name], $type === 'checkbox' ? DataEntry::valueNames($field) : [])))));
+    $hasNote = ($field['field_note'] ?? '') !== '';
+    // What is said about the control travels with it (§3.9, REQ-UI-092): its note, the API's
+    // reason for rejecting its value, and the advisory hint — always rendered, so always listed.
+    $describedBy = ' aria-describedby="' . View::e(implode(' ', array_merge(
+        $hasNote ? [$id . '-note'] : [], $error !== '' ? [$id . '-error'] : [], [$id . '-hint']))) . '"';
+    $invalid = $error !== '' ? ' aria-invalid="true"' : '';
     ?>
     <?php if ($type === 'header'): ?>
         <h2 class="h5 fw-semibold mt-4 mb-2 clara-field-header"<?= $fieldAttrs($field) ?>><?= View::lines($label) ?></h2>
@@ -212,9 +241,9 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
         <div class="d-flex align-items-start gap-2">
             <div class="flex-grow-1">
                 <?php if (in_array($type, ['radio', 'yesno', 'checkbox'], true) && $editable && !$isIdentifier): ?>
-                    <div class="form-label mb-1" id="<?= View::e($id) ?>-label"><?= View::lines($label !== '' ? $label : $name) ?><?php if (!empty($field['required'])): ?><span class="clara-required" aria-hidden="true"> *</span><?php endif; ?></div>
+                    <div class="form-label mb-1" id="<?= View::e($id) ?>-label"><?= View::lines($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?></div>
                 <?php else: ?>
-                    <label class="form-label mb-1" for="<?= View::e($id) ?>"><?= View::lines($label !== '' ? $label : $name) ?><?php if (!empty($field['required'])): ?><span class="clara-required" aria-hidden="true"> *</span><?php endif; ?><?php if ($canEdit && !$editable): ?>
+                    <label class="form-label mb-1" for="<?= View::e($id) ?>"><?= View::lines($label !== '' ? $label : $name) ?><?= $requiredMark($field) ?><?php if ($canEdit && !$editable): ?>
                         <span class="badge text-bg-light border ms-1 clara-readonly"><?= View::e($view->t('record.readonly')) ?></span><?php endif; ?></label>
                 <?php endif; ?>
 
@@ -248,7 +277,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <div class="form-control-plaintext py-0 clara-value<?= $type === 'notes' ? ' clara-notes' : '' ?>" id="<?= View::e($id) ?>"><?= $display($field, $value) ?></div>
                 <?php elseif ($type === 'dropdown'): ?>
                     <?php if ($grouped): ?><div class="input-group input-group-sm"><?php endif; ?>
-                    <select class="form-select form-select-sm" id="<?= View::e($id) ?>" name="value[<?= View::e($name) ?>]">
+                    <select class="form-select form-select-sm<?= $error !== '' ? ' is-invalid' : '' ?>" id="<?= View::e($id) ?>" name="value[<?= View::e($name) ?>]"<?= $describedBy . $invalid ?>>
                         <option value=""></option>
                         <?php foreach ($item['choices'] as $choice): ?>
                             <option value="<?= View::e($choice['code']) ?>"<?= $value === $choice['code'] ? ' selected' : '' ?>><?= View::e($choice['label']) ?></option>
@@ -260,7 +289,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <?php if ($grouped): ?><?= $historyButton($name) ?></div><?php endif; ?>
                 <?php elseif ($type === 'radio' || $type === 'yesno'): ?>
                     <!-- A yesno field is this pair with the fixed coding 1 = Yes, 0 = No (REQ-DB-043). -->
-                    <div role="radiogroup" aria-labelledby="<?= View::e($id) ?>-label" class="d-flex flex-wrap gap-3">
+                    <div role="radiogroup" aria-labelledby="<?= View::e($id) ?>-label"<?= $describedBy . $invalid ?> class="d-flex flex-wrap gap-3">
                         <?php foreach (DataEntry::shownChoices($field, $t) as $i => $choice): ?>
                             <div class="form-check mb-0">
                                 <input class="form-check-input" type="radio" id="<?= View::e($id . '-' . $i) ?>" name="value[<?= View::e($name) ?>]"
@@ -274,12 +303,12 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <!-- One box per choice, each its own value column `<field>___<code>` (REQ-DB-042):
                          a checked box posts 1; an unchecked one posts nothing, and was[…] tells the
                          controller which stored box the user cleared (GD-14). -->
-                    <div role="group" aria-labelledby="<?= View::e($id) ?>-label" class="d-flex flex-wrap gap-3">
+                    <div role="group" aria-labelledby="<?= View::e($id) ?>-label"<?= $describedBy ?> class="d-flex flex-wrap gap-3">
                         <?php foreach ($item['choices'] as $i => $choice): ?>
                             <?php $box = $name . DataEntry::CHOICE_SEPARATOR . $choice['code']; ?>
                             <div class="form-check mb-0">
                                 <input class="form-check-input" type="checkbox" id="<?= View::e($id . '-' . $i) ?>" name="value[<?= View::e($box) ?>]" value="1"
-                                       data-clara-choice="<?= View::e($box) ?>" data-clara-choices="<?= View::e('1$' . $choice['label']) ?>"<?= $isChecked($box) ? ' checked' : '' ?>>
+                                       data-clara-choice="<?= View::e($box) ?>" data-clara-choices="<?= View::e('1$' . $choice['label']) ?>"<?= $invalid ?><?= $isChecked($box) ? ' checked' : '' ?>>
                                 <label class="form-check-label" for="<?= View::e($id . '-' . $i) ?>"><?= View::e($choice['label']) ?></label>
                             </div>
                         <?php endforeach; ?>
@@ -289,7 +318,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <!-- Multi-line free text (REQ-DB-044). The newline after the tag is the one a
                          parser drops, so a value that starts with a line break keeps it. -->
                     <textarea class="form-control form-control-sm<?= $error !== '' ? ' is-invalid' : '' ?>" id="<?= View::e($id) ?>"
-                              name="value[<?= View::e($name) ?>]" rows="5">
+                              name="value[<?= View::e($name) ?>]" rows="5"<?= $describedBy . $invalid ?>>
 <?= View::e($value) ?></textarea>
                     <?php if ($grouped): ?><?= $historyButton($name, 'align-self-start') ?></div><?php endif; ?>
                 <?php else: ?>
@@ -315,7 +344,7 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     <?php endif; ?>
                     <input class="form-control form-control-sm<?= $error !== '' ? ' is-invalid' : '' ?>" type="<?= $control !== '' ? $control : 'text' ?>" id="<?= View::e($id) ?>"
                            name="value[<?= View::e($name) ?>]" value="<?= View::e($control !== '' ? (string) $entered : $value) ?>"<?= $control === '' ? ' inputmode="' . $mode . '"' : '' ?>
-                           <?= $format !== '' && $control === '' ? 'placeholder="' . View::e($format) . '"' : '' ?> autocomplete="off">
+                           <?= $format !== '' && $control === '' ? 'placeholder="' . View::e($format) . '"' : '' ?> autocomplete="off"<?= $describedBy . $invalid ?>>
                     <?php if ($isDate): ?>
                         <?php // The today/now shortcut (REQ-UI-072): form.js fills the current date — and time, here — in this field's own format, and reveals the button with it. ?>
                         <?php // A date-only field cannot take a time, so its shortcut reads "Today"; only a datetime field's is "Now". ?>
@@ -333,13 +362,14 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                         <input type="hidden" name="was[<?= View::e($valueName) ?>]" value="<?= View::e($prefill[$valueName] ?? '') ?>">
                     <?php endforeach; ?>
                 <?php endif; ?>
-                <?php if (($field['field_note'] ?? '') !== ''): ?>
-                    <div class="form-text"><?= View::lines($field['field_note']) ?></div>
+                <?php if ($hasNote): ?>
+                    <div class="form-text" id="<?= View::e($id) ?>-note"><?= View::lines($field['field_note']) ?></div>
                 <?php endif; ?>
                 <?php if ($error !== ''): ?>
-                    <div class="text-danger small" data-clara-error><?= View::e($error) ?></div>
+                    <div class="text-danger small" id="<?= View::e($id) ?>-error" data-clara-error><?= View::e($error) ?></div>
                 <?php endif; ?>
-                <div class="small text-warning-emphasis d-none" data-clara-hint></div>
+                <?php // A polite live region, empty while there is nothing to say: never display:none, or the hint that appears is not announced (§3.9). ?>
+                <div class="small text-warning-emphasis" id="<?= View::e($id) ?>-hint" data-clara-hint aria-live="polite"></div>
             </div>
             <?php if ($hasHistory && !$grouped): ?>
                 <?php // Per-field history beside a control that holds no addon (§8.3, REQ-UI-026). ?>

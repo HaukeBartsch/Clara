@@ -1387,6 +1387,7 @@ return [
     'record.now' => 'Now',
     'record.today' => 'Today',
     'record.readonly' => 'read-only',
+    'record.required' => 'required',
     'record.yes' => 'Yes',
     'record.no' => 'No',
     'record.save' => 'Save',

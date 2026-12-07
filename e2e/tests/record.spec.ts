@@ -147,6 +147,10 @@ test.describe("data entry and the record view (M5)", () => {
     await expect(page.locator("#f-record_id")).not.toHaveAttribute("name", /.+/)
 
     // Advisory validation (REQ-VAL-002): a hint, never a block.
+    // The hint travels with its control, as a polite live region (§3.9, REQ-UI-092); the label
+    // says the field is required, so its name does too.
+    await expect(form.getByRole("textbox", { name: "Age (required)", exact: true })).toHaveAttribute("aria-describedby", /\bf-age-hint\b/)
+    await expect(page.locator("#f-age-hint")).toHaveAttribute("aria-live", "polite")
     await page.fill("#f-age", "abc")
     await expect(field("age").locator("[data-clara-hint]")).toHaveText("Expected a whole number.")
     await page.fill("#f-age", "130")
@@ -166,7 +170,13 @@ test.describe("data entry and the record view (M5)", () => {
     await page.selectOption("#f-preg", "1")
     await page.fill("#f-notes", "first visit")
     await form.locator("[data-clara-save]").click()
-    await expect(form.locator("[data-clara-required-warning]")).toContainText("age")
+    // The held save names the field by its label, as a link to it, and takes focus (§3.9).
+    const warning = form.locator("[data-clara-required-warning]")
+    await expect(warning).toBeFocused()
+    await expect(warning.getByRole("link", { name: "Age", exact: true })).toBeVisible()
+    await expect(field("age")).toHaveClass(/clara-field-missing/)
+    await warning.getByRole("link", { name: "Age", exact: true }).click()
+    await expect(page.locator("#f-age")).toBeFocused()
     await page.fill("#f-age", "42")
     await form.locator("[data-clara-save]").click()
     await expect(success(page)).toContainText("Record M5001 created")
