@@ -17,7 +17,7 @@ const M5_CSRF = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  * default plus every mapped (instrument, event) pair resolved — here all at `$level`, with the
  * two rights (delete instrument values, edit collected surveys) when `$rights` (REQ-AUTH-069/070).
  */
-function m5_detail(string $level = 'view_edit', bool $projectAdmin = false, bool $rights = false, ?string $naming = null): array
+function m5_detail(string $level = 'view_edit', bool $projectAdmin = false, bool $rights = false, ?string $naming = null, string $pattern = '8DISC[0-9][0-9][0-9]'): array
 {
     $grants = [];
     foreach ([['baseline_arm_1', 'intake'], ['follow_up_arm_1', 'intake'], ['baseline_arm_1', 'scores']] as [$event, $instrument]) {
@@ -29,6 +29,8 @@ function m5_detail(string $level = 'view_edit', bool $projectAdmin = false, bool
         'id' => 3, 'project_name' => '8DISC', 'organization' => 'NAT EU', 'record_count' => 1,
         // The record naming mode the detail carries (REQ-API-151), default manual.
         'record_naming' => $naming ?? 'manual',
+        // The participant name pattern the Overview shows; '' when none was recorded.
+        'participant_names' => $pattern,
         'arms' => [['arm_num' => 1, 'name' => null, 'events' => [
             ['id' => 4, 'event_name' => 'baseline', 'unique_event_name' => 'baseline_arm_1', 'period' => 0, 'position' => 1],
             ['id' => 8, 'event_name' => 'follow up', 'unique_event_name' => 'follow_up_arm_1', 'period' => 30, 'position' => 2],
@@ -109,7 +111,7 @@ function m5_entry(string $action, string $event, array $fields, string $at = '20
 }
 
 /** Every read the two pages make, in fake-transport match order (specific before prefix). */
-function m5_queue(string $level = 'view_edit', string $mode = 'development', bool $projectAdmin = false, ?array $status = null, ?array $history = null, bool $rights = false, ?array $link = null, ?string $naming = null, bool $member = true, ?array $completeness = null): void
+function m5_queue(string $level = 'view_edit', string $mode = 'development', bool $projectAdmin = false, ?array $status = null, ?array $history = null, bool $rights = false, ?array $link = null, ?string $naming = null, bool $member = true, ?array $completeness = null, string $pattern = '8DISC[0-9][0-9][0-9]'): void
 {
     queue_shell();
     api_route('/api/v1/projects/3/mode', ['mode' => $mode, 'staging_open' => false]);
@@ -158,7 +160,7 @@ function m5_queue(string $level = 'view_edit', string $mode = 'development', boo
     // project prefix below, which would otherwise answer it with a project detail.
     api_route('/survey-link', $link ?? ['state' => 'live', 'event' => 'baseline_arm_1',
         'url' => 'http://localhost:8000/s/link-token', 'collected_at' => null]);
-    api_route('/api/v1/projects/3', m5_detail($level, $projectAdmin, $rights, $naming));
+    api_route('/api/v1/projects/3', m5_detail($level, $projectAdmin, $rights, $naming, $pattern));
 }
 
 /** The API's streamed record-status read (REQ-API-172): a line per row, then the end line. */
@@ -724,6 +726,22 @@ describe('Record Status Dashboard (§6.3, REQ-UI-019)', function (): void {
         assert_contains('action=create_auto', $auto);
         assert_not_contains('action=new_record', $auto);
         assert_not_contains('name="record_id"', $auto, 'auto mode has no free-text field');
+    });
+
+    it('shows the Overview participant name pattern beside the typed record ID', function (): void {
+        sign_in();
+        m5_queue();
+        $manual = m5_get('/projects/3/record-status')->body();
+        assert_contains('Participant name pattern:', $manual);
+        assert_contains('<code>8DISC[0-9][0-9][0-9]</code>', $manual);
+
+        resetApi();
+        m5_queue(pattern: '');
+        assert_not_contains('clara-name-pattern', m5_get('/projects/3/record-status')->body(), 'no pattern recorded');
+
+        resetApi();
+        m5_queue(naming: 'auto');
+        assert_not_contains('clara-name-pattern', m5_get('/projects/3/record-status')->body(), 'auto mode numbers by itself');
     });
 
     it('create_auto numbers the participant through the data API and opens the record at once', function (): void {

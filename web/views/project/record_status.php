@@ -20,7 +20,7 @@
  * holds no project token because they are not a member (REQ-API-102) gets the explanation in
  * the form's place instead of an affordance that would only fail at Save.
  *
- * Reads: $arms, $newRecord (null | {arms, name, arm, naming}), $notMember, $statusUrl,
+ * Reads: $arms, $newRecord (null | {arms, name, arm, naming, pattern}), $notMember, $statusUrl,
  * $countUrl, $recordBase.
  */
 
@@ -62,7 +62,12 @@ $activeArm = (int) ($arms[0]['arm_num'] ?? 0);
         <div class="col-auto d-flex gap-2">
             <button class="btn btn-sm btn-primary" type="submit"><?= View::e($view->t($autoNaming ? 'records.new.auto.add' : 'records.new.open')) ?></button>
         </div>
-        <div class="col-12 form-text mt-0"><?= View::e($view->t($autoNaming ? 'records.new.auto.help' : 'records.new.help')) ?></div>
+        <div class="col-12 form-text mt-0"><?= View::e($view->t($autoNaming ? 'records.new.auto.help' : 'records.new.help')) ?>
+            <?php if (!$autoNaming && ($newRecord['pattern'] ?? '') !== ''): ?>
+                <span class="clara-name-pattern"><?= View::e($view->t('project.field.participant_names')) ?>:
+                    <code><?= View::e($newRecord['pattern']) ?></code></span>
+            <?php endif; ?>
+        </div>
     </form>
 <?php elseif (!empty($notMember)): ?>
     <!-- The viewer sees the project without belonging to it (REQ-API-102): no token, so no

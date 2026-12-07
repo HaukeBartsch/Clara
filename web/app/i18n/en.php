@@ -1365,7 +1365,7 @@ return [
     'records.new.arm' => 'Arm',
     'records.new.open' => 'Create',
     'records.new.auto' => 'Auto-name',
-    'records.new.help' => 'Type a record ID or let the system propose the next free one. The record is stored when its first form is saved.',
+    'records.new.help' => 'Type a record ID or let the system propose the next free one (change to Auto-name on Setup). The record is stored when its first form is saved.',
     'records.new.auto.add' => 'Add participant',
     'records.new.auto.help' => 'Participants are numbered automatically: adding one assigns the next free number. The record is stored when its first form is saved.',
     'records.new.invalid' => 'A record ID must not be empty, longer than 100 characters, or contain a slash or control characters.',

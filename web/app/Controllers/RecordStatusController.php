@@ -116,6 +116,9 @@ final class RecordStatusController extends DataEntryController
                 // The project's naming mode decides which control the form offers — never
                 // both (REQ-UI-052): type a name, or one click that numbers the participant.
                 'naming' => (string) ($detail['record_naming'] ?? 'manual'),
+                // The participant name pattern the Overview shows, as a hint beside the
+                // typed record ID; empty when the project recorded none.
+                'pattern' => is_scalar($detail['participant_names'] ?? null) ? trim((string) $detail['participant_names']) : '',
             ] : null,
             // The explanation that takes the form's place for a viewer who holds no token.
             'notMember' => $offer && !$member,
