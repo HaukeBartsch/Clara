@@ -163,8 +163,11 @@ Results are plain JSON numbers/strings; tool text summaries round to four signif
   * The answer is pushed into the history like any other message, which is what lets a follow-up
     question see the reply it follows up.
   * Rendering: assistant/user bubbles as `textContent`; `structuredContent.display` of `"table"` →
-    `table-sm`, `"bar_chart"`/`"histogram"` → d3 chart in an inline SVG (REQ-AI-011). No innerHTML
-    with model or server data (REQ-UI-004).
+    `table-sm`, `"bar_chart"`/`"histogram"` → d3 chart in an inline SVG (REQ-AI-011), drawn 1:1 in
+    CSS pixels at its box's width (at most 40rem) and redrawn when that width changes, so its 12px
+    labels read the same on a phone and a laptop; a category label too long for its column is cut
+    with an ellipsis and carries the full text as an SVG `<title>`. No innerHTML with model or
+    server data (REQ-UI-004).
   * Failure reporting: a failed turn reaches three channels, because the generic sentence alone left
     nothing to act on. `console.error` keeps the Error itself (engine subclasses carry their diagnosis
     in the name, e.g. `IntegrityError`); the status line carries one translated clause

@@ -907,6 +907,38 @@ tr.clara-field-missing > :first-child {
 /* The project description on the overview keeps its line breaks (REQ-DB-059). */
 .clara-project-description {
   white-space: pre-line;
+  /* A paragraph running the full width of a laptop panel is hard to follow line to line. */
+  max-width: 70ch;
+}
+
+/* The overview's metadata block is label → value pairs, not a grid: kept narrow enough that each
+   value stays next to its label on a wide screen, and a long e-mail address or pattern wraps
+   instead of widening the page (REQ-UI-008). */
+.clara-metadata {
+  max-width: 48rem;
+}
+
+.clara-metadata td {
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the label column would leave the value a sliver: the label goes above its value. */
+@media (max-width: 575.98px) {
+  .clara-metadata,
+  .clara-metadata tbody,
+  .clara-metadata tr {
+    display: block;
+  }
+
+  .clara-metadata th,
+  .clara-metadata td {
+    display: block;
+  }
+
+  .clara-metadata th {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
 }
 
 .clara-matrix th[scope="row"] {
@@ -1191,7 +1223,9 @@ tr.clara-field-missing > :first-child {
 
 .clara-mon-axis-tick text {
   fill: currentColor;
-  font-size: 8px;
+  /* Drawn 1:1 in CSS pixels (monitoring.js sizes the viewBox to the figure), so this is the
+     size on screen at every width. */
+  font-size: 11px;
   dominant-baseline: central;
 }
 
@@ -1317,9 +1351,20 @@ tr.clara-field-missing > :first-child {
   stroke-width: 1px;
 }
 
+/* assistant.js draws each chart 1:1 at its box's width (no viewBox scaling), so this is the label
+   size on screen on a phone and a laptop alike; LABEL_CHAR_PX there assumes it when fitting text. */
 .clara-as-chart-label {
-  font-size: 10px;
+  font-size: 12px;
   fill: var(--bs-body-color);
+}
+
+/* One glance wide on a laptop: bars and their values stay near their labels. */
+.clara-as-chart-box {
+  max-width: 40rem;
+}
+
+.clara-as-chart {
+  display: block;
 }
 
 .clara-as-table {

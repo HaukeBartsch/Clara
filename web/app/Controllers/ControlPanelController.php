@@ -1514,6 +1514,8 @@ final class ControlPanelController extends Controller
                 'admin.assistant.status.tool_running',
                 'admin.assistant.status.tool_done', 'admin.assistant.status.tool_failed',
                 'admin.assistant.status.declined', 'admin.assistant.status.tool_repeated',
+                // The charts' accessible names (aria-label), which say what a screen reader cannot see.
+                'admin.assistant.chart.bars', 'admin.assistant.chart.histogram', 'admin.assistant.chart.unnamed',
                 'admin.assistant.who.user', 'admin.assistant.who.assistant',
                 'admin.assistant.confirm.body',
                 'admin.assistant.error.no_webgpu', 'admin.assistant.error.model_missing',

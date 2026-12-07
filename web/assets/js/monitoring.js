@@ -180,20 +180,21 @@ function prune(now) {
 
 // --- d3 small multiples ---------------------------------------------------------------------
 
-const W = 240
+// The drawing is in CSS pixels: the viewBox follows the figure's own width on every redraw, so the
+// tick labels keep their font size and shape on a phone and a wide screen alike — a fixed viewBox
+// stretched to the figure would scale the text with it. H matches the CSS height of the SVG.
+const W_FALLBACK = 240
 const H = 72
-const PLOT_LEFT = 42
-const PLOT_RIGHT = W - 4
-const PLOT_TOP = 6
-const PLOT_BOTTOM = H - 6
+const PLOT_LEFT = 58 // room for an 11px label such as "1023.9 MB"
+const PLOT_TOP = 8
+const PLOT_BOTTOM = H - 8
+const LABEL_GAP = 12 // the least distance between the two tick labels' centres
 
 /** One figure gets its SVG once; each redraw only rebinds the paths (cheap: tens of points). */
 function chartNodes(figure) {
   let nodes = figure.__claraMon
   if (nodes) return nodes
   const svg = d3.select(figure).insert("svg", "figcaption")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("preserveAspectRatio", "none")
     .attr("aria-hidden", "true")
   const axis = svg.append("g").attr("class", "clara-mon-axis")
   axis.append("line")
@@ -265,6 +266,9 @@ function drawCharts() {
     const figure = document.querySelector(`[data-clara-mon-chart="${chart.key}"]`)
     if (!figure) continue
     const nodes = chartNodes(figure)
+    const width = Math.round(figure.clientWidth) || W_FALLBACK
+    const plotRight = width - 4
+    nodes.svg.attr("viewBox", `0 0 ${width} ${H}`)
     const values = visible.map(chart.pick).filter((v) => v !== null && v !== undefined)
     if (values.length === 0) {
       nodes.maxTick.attr("display", "none")
@@ -279,13 +283,13 @@ function drawCharts() {
     const extent = Math.max(observedMax, ceilingValue) - observedMin
     const padding = Math.max(extent * 0.08, Math.abs(observedMax) * 0.05, 0.01)
 
-    const x = d3.scaleLinear().domain([start, end]).range([0, W])
+    const x = d3.scaleLinear().domain([start, end]).range([PLOT_LEFT, plotRight])
     const y = d3.scaleLinear()
       .domain([observedMin - padding, Math.max(observedMax, ceilingValue) + padding])
       .range([PLOT_BOTTOM, PLOT_TOP])
     const line = d3.line()
       .defined((d) => d.value !== null && d.value !== undefined)
-      .x((d) => PLOT_LEFT + (x(d.t) / W) * (PLOT_RIGHT - PLOT_LEFT))
+      .x((d) => x(d.t))
       .y((d) => y(d.value))
 
     const points = visible.map((s) => ({ t: s.t, value: chart.pick(s), gap: s.gap === true }))
@@ -293,23 +297,31 @@ function drawCharts() {
 
     const format = chart.axisFormat || chart.format || chart.statFormat || String
     const unit = chart.unit || ""
+    // Close extrema would print one label over the other: the two move apart symmetrically until
+    // their centres are LABEL_GAP apart, while each tick mark stays at its value.
+    const yMax = y(observedMax)
+    const yMin = y(observedMin)
+    const shift = Math.max(0, (LABEL_GAP - (yMin - yMax)) / 2)
+    // …and both stay whole inside the SVG, which clips what lies past its edge.
+    const edge = LABEL_GAP / 2
+    const nudge = Math.max(0, edge - (yMax - shift)) - Math.max(0, (yMin + shift) - (H - edge))
     nodes.maxTick
       .attr("display", null)
-      .attr("transform", `translate(0,${y(observedMax)})`)
+      .attr("transform", `translate(0,${yMax})`)
       .select("text")
-      .attr("dy", observedMax === observedMin ? "-3" : "0")
+      .attr("dy", String(nudge - shift))
       .text(format(observedMax) + unit)
     nodes.minTick
       .attr("display", null)
-      .attr("transform", `translate(0,${y(observedMin)})`)
+      .attr("transform", `translate(0,${yMin})`)
       .select("text")
-      .attr("dy", observedMax === observedMin ? "8" : "0")
+      .attr("dy", String(nudge + shift))
       .text(format(observedMin) + unit)
 
     if (chart.ceiling && ceilingValue > 0) {
       // the dashed max_open ceiling: a flat line the in-use curve must stay under
       nodes.ceiling
-        .attr("d", `M${PLOT_LEFT},${y(ceilingValue)}L${PLOT_RIGHT},${y(ceilingValue)}`)
+        .attr("d", `M${PLOT_LEFT},${y(ceilingValue)}L${plotRight},${y(ceilingValue)}`)
         .attr("display", null)
     } else if (chart.ceiling) {
       nodes.ceiling.attr("display", "none")
@@ -545,5 +557,8 @@ ready(() => {
   if (!document.querySelector("[data-clara-mon-chart]")) return
   periodMs = periodMinutes() * 60 * 1000 // the configured window, taken before the first sample
   watchStressTestForm() // starting a run leaves the polling loop, and its history, alone
+  // The drawing follows the figure's width: a rotated tablet or resized window redraws at once
+  // instead of waiting for the next tick (or for none, while the API is unreachable).
+  window.addEventListener("resize", drawCharts)
   loop()
 })

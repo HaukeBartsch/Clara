@@ -337,7 +337,8 @@ final class Tools
 
         return self::success(
             self::json(['field' => $field] + $stats),
-            $chart + ['display' => $stats['is_numeric_column'] ? 'histogram' : 'bar_chart']
+            // The field names the chart for assistive technology (its SVG's aria-label).
+            $chart + ['display' => $stats['is_numeric_column'] ? 'histogram' : 'bar_chart', 'field' => $field]
         );
     }
 

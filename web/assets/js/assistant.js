@@ -275,6 +275,11 @@ function confirmWrite(name, args) {
 
 // --- structured result rendering (REQ-AI-011) ---------------------------------------------------
 
+/** What a chart is of, for its accessible name: the field the statistics tool read. */
+function chartSubject(structured) {
+  return typeof structured.field === "string" && structured.field !== "" ? structured.field : t("admin.assistant.chart.unnamed")
+}
+
 function renderStructured(structured) {
   if (!structured || typeof structured !== "object") {
     return null
@@ -283,10 +288,10 @@ function renderStructured(structured) {
     return renderTable(structured.columns, structured.rows || [])
   }
   if (structured.display === "bar_chart" && Array.isArray(structured.categories)) {
-    return renderBars(structured.categories)
+    return renderBars(structured.categories, chartSubject(structured))
   }
   if (structured.display === "histogram" && Array.isArray(structured.bins)) {
-    return renderHistogram(structured.bins)
+    return renderHistogram(structured.bins, chartSubject(structured))
   }
 
   return null
@@ -298,108 +303,142 @@ function renderTable(columns, rows) {
   for (const row of rows.slice(0, 200)) {
     body.appendChild(el("tr", {}, columns.map((column) => el("td", {}, row && row[column] !== null && row[column] !== undefined ? String(row[column]) : ""))))
   }
-  const table = el("table", { class: "table table-sm table-bordered align-middle small my-2" }, [el("thead", {}, head), body])
+  const table = el("table", { class: "table table-sm align-middle small my-2" }, [el("thead", {}, head), body])
 
   return el("div", { class: "table-responsive clara-as-table" }, table)
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg"
 
+// The charts are drawn in CSS pixels at the width their box actually has, and drawn again when that
+// width changes: a fixed viewBox scaled to the chat log would shrink the labels to a few pixels on a
+// phone and blow them up on a wide screen. The box's CSS caps the width, so a chart stays one glance
+// wide on a laptop. The label size lives in app.css (.clara-as-chart-label).
+const LABEL_CHAR_PX = 7 // a generous average advance of a 12px Geist character, for fitting text
+
+function chartBox(draw) {
+  const box = el("div", { class: "my-2 clara-as-chart-box" })
+  let drawnWidth = 0
+  new ResizeObserver(() => {
+    const width = Math.floor(box.clientWidth)
+    if (width <= 0 || width === drawnWidth) return
+    drawnWidth = width
+    box.replaceChildren(draw(width))
+  }).observe(box)
+
+  return box
+}
+
+// role="img" makes the SVG one picture to assistive technology, so the aria-label is all it hears:
+// it names the field and summarizes the shape, the labels inside are not read one by one.
+function chartRoot(width, height, label) {
+  const root = document.createElementNS(SVG_NS, "svg")
+  root.setAttribute("viewBox", "0 0 " + width + " " + height)
+  root.setAttribute("width", String(width))
+  root.setAttribute("height", String(height))
+  root.setAttribute("class", "clara-as-chart")
+  root.setAttribute("role", "img")
+  root.setAttribute("aria-label", label)
+
+  return root
+}
+
+function chartText(x, y, text, anchor) {
+  const node = document.createElementNS(SVG_NS, "text")
+  node.setAttribute("x", String(x))
+  node.setAttribute("y", String(y))
+  if (anchor) node.setAttribute("text-anchor", anchor)
+  node.setAttribute("class", "clara-as-chart-label")
+  node.textContent = text
+
+  return node
+}
+
+/** The text cut to what fits in `px`, with an ellipsis; the full text stays available as a tooltip. */
+function fitted(text, px) {
+  const room = Math.max(1, Math.floor(px / LABEL_CHAR_PX))
+  if (text.length <= room) return { text, cut: false }
+
+  return { text: text.slice(0, Math.max(1, room - 1)) + "…", cut: true }
+}
+
 /** Horizontal bar chart of categories [{label, value}] — d3 scales, theme-aware fills. */
-function renderBars(categories) {
+function renderBars(categories, subject) {
   const items = categories.slice(0, 20)
   if (items.length === 0 || typeof window.d3 === "undefined") {
     return null
   }
 
-  const width = 560
   const rowHeight = 24
-  const labelWidth = 160
-  const height = items.length * rowHeight + 8
   const max = Math.max(...items.map((item) => Number(item.value) || 0), 1)
-  const x = window.d3.scaleLinear().domain([0, max]).range([0, width - labelWidth - 48])
+  const valueWidth = Math.max(...items.map((item) => String(Number(item.value) || 0).length)) * LABEL_CHAR_PX + 8
 
-  const root = document.createElementNS(SVG_NS, "svg")
-  root.setAttribute("viewBox", "0 0 " + width + " " + height)
-  root.setAttribute("class", "clara-as-chart w-100")
-  root.setAttribute("role", "img")
+  return chartBox((width) => {
+    // The labels take up to 40 % of a narrow chart, at most 160px of a wide one.
+    const labelWidth = Math.min(160, Math.round(width * 0.4))
+    const height = items.length * rowHeight + 8
+    const x = window.d3.scaleLinear().domain([0, max]).range([0, Math.max(1, width - labelWidth - valueWidth)])
+    const root = chartRoot(width, height, t("admin.assistant.chart.bars", { field: subject, count: items.length }))
 
-  items.forEach((item, index) => {
-    const value = Number(item.value) || 0
-    const y = index * rowHeight + 4
-    const label = document.createElementNS(SVG_NS, "text")
-    label.setAttribute("x", String(labelWidth - 6))
-    label.setAttribute("y", String(y + 12))
-    label.setAttribute("text-anchor", "end")
-    label.setAttribute("class", "clara-as-chart-label")
-    label.textContent = String(item.label)
+    items.forEach((item, index) => {
+      const value = Number(item.value) || 0
+      const y = index * rowHeight + 4
+      const name = fitted(String(item.label), labelWidth - 6)
+      const label = chartText(labelWidth - 6, y + 12, name.text, "end")
+      if (name.cut) {
+        const title = document.createElementNS(SVG_NS, "title")
+        title.textContent = String(item.label)
+        label.appendChild(title)
+      }
 
-    const bar = document.createElementNS(SVG_NS, "rect")
-    bar.setAttribute("x", String(labelWidth))
-    bar.setAttribute("y", String(y))
-    bar.setAttribute("width", String(Math.max(1, x(value))))
-    bar.setAttribute("height", "16")
-    bar.setAttribute("class", "clara-as-chart-bar")
+      const bar = document.createElementNS(SVG_NS, "rect")
+      bar.setAttribute("x", String(labelWidth))
+      bar.setAttribute("y", String(y))
+      bar.setAttribute("width", String(Math.max(1, x(value))))
+      bar.setAttribute("height", "16")
+      bar.setAttribute("class", "clara-as-chart-bar")
 
-    const amount = document.createElementNS(SVG_NS, "text")
-    amount.setAttribute("x", String(labelWidth + x(value) + 6))
-    amount.setAttribute("y", String(y + 12))
-    amount.setAttribute("class", "clara-as-chart-label")
-    amount.textContent = String(value)
+      root.append(label, bar, chartText(labelWidth + x(value) + 6, y + 12, String(value)))
+    })
 
-    root.append(label, bar, amount)
+    return root
   })
-
-  return el("div", { class: "my-2" }, root)
 }
 
 /** Vertical histogram over bins [{from, to, count}] from a marginal result. */
-function renderHistogram(bins) {
+function renderHistogram(bins, subject) {
   const items = bins.slice(0, 40)
   if (items.length === 0 || typeof window.d3 === "undefined") {
     return null
   }
 
-  const width = 560
   const height = 180
   const pad = 24
   const from = Number(items[0].from)
   const to = Number(items[items.length - 1].to)
   const max = Math.max(...items.map((bin) => Number(bin.count) || 0), 1)
-  const x = window.d3.scaleLinear().domain([from, to === from ? from + 1 : to]).range([pad, width - 8])
-  const barWidth = (width - pad - 8) / items.length
 
-  const root = document.createElementNS(SVG_NS, "svg")
-  root.setAttribute("viewBox", "0 0 " + width + " " + height)
-  root.setAttribute("class", "clara-as-chart w-100")
-  root.setAttribute("role", "img")
+  return chartBox((width) => {
+    const barWidth = (width - pad - 8) / items.length
+    const root = chartRoot(width, height,
+      t("admin.assistant.chart.histogram", { field: subject, count: items.length, from: String(from), to: String(to) }))
 
-  items.forEach((bin, index) => {
-    const count = Number(bin.count) || 0
-    const barHeight = Math.round(((height - pad * 2) * count) / max)
-    const rect = document.createElementNS(SVG_NS, "rect")
-    rect.setAttribute("x", String(pad + index * barWidth + 1))
-    rect.setAttribute("y", String(height - pad - barHeight))
-    rect.setAttribute("width", String(Math.max(1, barWidth - 2)))
-    rect.setAttribute("height", String(barHeight))
-    rect.setAttribute("class", "clara-as-chart-bar")
-    root.appendChild(rect)
+    items.forEach((bin, index) => {
+      const count = Number(bin.count) || 0
+      const barHeight = Math.round(((height - pad * 2) * count) / max)
+      const rect = document.createElementNS(SVG_NS, "rect")
+      rect.setAttribute("x", String(pad + index * barWidth + 1))
+      rect.setAttribute("y", String(height - pad - barHeight))
+      rect.setAttribute("width", String(Math.max(1, barWidth - 2)))
+      rect.setAttribute("height", String(barHeight))
+      rect.setAttribute("class", "clara-as-chart-bar")
+      root.appendChild(rect)
+    })
+
+    root.append(chartText(pad, height - 6, String(from)), chartText(width - 8, height - 6, String(to), "end"))
+
+    return root
   })
-
-  const first = document.createElementNS(SVG_NS, "text")
-  first.setAttribute("x", String(pad))
-  first.setAttribute("y", String(height - 6))
-  first.setAttribute("class", "clara-as-chart-label")
-  first.textContent = String(from)
-  const last = document.createElementNS(SVG_NS, "text")
-  last.setAttribute("x", String(width - 8))
-  last.setAttribute("y", String(height - 6))
-  last.setAttribute("text-anchor", "end")
-  last.setAttribute("class", "clara-as-chart-label")
-  last.textContent = String(to)
-  root.append(first, last)
-
-  return el("div", { class: "my-2" }, root)
 }
 
 // --- the chat loop (REQ-AI-012) -------------------------------------------------------------------
