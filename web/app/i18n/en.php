@@ -1248,7 +1248,7 @@ return [
     'design.field.branching' => 'Branching logic',
     'design.field.calculation' => 'Calculation',
     'design.field.transfer' => 'Copy instructions',
-    'design.field.transfer_help' => 'Use create_record [target project][record ID field] source_field, then copy lines: source_field [target project][event][target field]. Or use one create_project [field for the project name] [template project] [field for the project token] [field for the project id]: the first is a field of this instrument whose value names the new project. Without a template project the new project is created empty; the token and id fields need a template before them. A project is created only if its name does not already exist. Text after # is a comment.',
+    'design.field.transfer_help' => 'Use create_record [target project][record ID field] source_field, then copy lines: source_field [target project][event][target field]. Or use one create_project [field for the project name] [template project] [field for the project token] [field for the project id]: the first is a field of this instrument whose value names the new project. A template project gives the new project its design and its roles; without one the new project is created empty; the token and id fields need a template before them. A project is created only if its name does not already exist. Text after # is a comment.',
     'design.type.text' => 'Text',
     'design.type.notes' => 'Notes (multi-line text)',
     'design.type.dropdown' => 'Dropdown',

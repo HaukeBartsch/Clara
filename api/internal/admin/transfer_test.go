@@ -466,6 +466,105 @@ func TestTransferCreateProjectFromTemplate(t *testing.T) {
 	}
 }
 
+// The template's roles come along with its design (REQ-API-168): name, project_admin
+// flag, arm defaults and per-pair overrides — the overrides moved onto the new
+// project's own event and instrument. Each copied role is on the new project's trail
+// as role_created, naming the template; the actor stays a role-less member and no
+// other member is copied.
+func TestTransferCreateProjectCopiesTemplateRoles(t *testing.T) {
+	e, f := newTransferFixture(t)
+	ctx := context.Background()
+	if _, err := e.Store.CreateRole(ctx, &db.Role{ProjectID: f.tgt, RoleName: "monitor"},
+		[]db.RoleArm{{ArmNum: 1, DataAccessLevel: "read_only", ExportLevel: "export_de_identified"}},
+		[]db.RoleGrant{{EventID: f.visitEventID, InstrumentID: f.tgtInstrID, DataAccessLevel: "view_edit",
+			ExportLevel: "export_full", DeleteValues: true}}); err != nil {
+		t.Fatalf("template role: %v", err)
+	}
+	if _, err := e.Store.CreateRole(ctx, &db.Role{ProjectID: f.tgt, RoleName: "study admin", ProjectAdmin: true},
+		[]db.RoleArm{{ArmNum: 1, DataAccessLevel: "view_edit", ExportLevel: "export_full"}}, nil); err != nil {
+		t.Fatalf("template admin role: %v", err)
+	}
+	e.mustCreateTransferField(t, f, "create_project", "create_project record_name [Target Study]")
+	if _, err := e.Store.DB.Exec(
+		`UPDATE data SET value = ? WHERE project_id = ? AND record_id = ? AND unique_event_name = ? AND field_name = ?`,
+		"Role Study", f.src, "R1", "baseline_arm_1", "record_name"); err != nil {
+		t.Fatalf("set project name: %v", err)
+	}
+	rec := e.do("POST", f.execPath("R1")+"?event=baseline_arm_1&instrument=intake&field=create_project", nil, f.mem)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create project: %d %s", rec.Code, rec.Body.String())
+	}
+
+	project, err := e.Store.GetProjectByName(ctx, "Role Study")
+	if err != nil || project == nil {
+		t.Fatalf("new project = %v (%v)", project, err)
+	}
+	roles, err := e.Store.ListRoles(ctx, project.ID)
+	if err != nil || len(roles) != 2 || roles[0].RoleName != "monitor" || roles[0].ProjectAdmin ||
+		roles[1].RoleName != "study admin" || !roles[1].ProjectAdmin {
+		t.Fatalf("copied roles = %+v (%v), want monitor and the project-admin study admin", roles, err)
+	}
+	arms, err := e.Store.ListRoleArms(ctx, roles[0].ID)
+	if err != nil || len(arms) != 1 || arms[0].ArmNum != 1 || arms[0].DataAccessLevel != "read_only" ||
+		arms[0].ExportLevel != "export_de_identified" {
+		t.Fatalf("monitor arm defaults = %+v (%v), want arm 1 read_only / export_de_identified", arms, err)
+	}
+	pairs, err := e.Store.ListInstrumentEvents(ctx, project.ID)
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("cloned mapping = %+v (%v)", pairs, err)
+	}
+	grants, err := e.Store.ListRoleGrants(ctx, roles[0].ID)
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("monitor grants = %+v (%v), want the template's one override", grants, err)
+	}
+	g := grants[0]
+	if g.EventID != pairs[0].EventID || g.InstrumentID != pairs[0].InstrumentID {
+		t.Errorf("grant pair = (%d, %d), want the new project's (%d, %d), not the template's",
+			g.EventID, g.InstrumentID, pairs[0].EventID, pairs[0].InstrumentID)
+	}
+	if g.DataAccessLevel != "view_edit" || g.ExportLevel != "export_full" || !g.DeleteValues || g.EditSurveys {
+		t.Errorf("grant = %+v, want view_edit / export_full with delete_values only", g)
+	}
+	if template, _ := e.Store.ListRoles(ctx, f.tgt); len(template) != 2 {
+		t.Errorf("template roles = %+v, want them untouched", template)
+	}
+
+	assignment, err := e.Store.GetAssignment(ctx, f.mem.ID, project.ID)
+	if err != nil || assignment == nil || assignment.RoleID.Valid {
+		t.Fatalf("actor membership = %+v (%v), want role-less", assignment, err)
+	}
+	if n := e.countSQL(t, `SELECT count(*) FROM user_projects WHERE project_id = ?`, project.ID); n != 1 {
+		t.Errorf("memberships = %d, want the actor alone", n)
+	}
+
+	rows, err := e.Store.DB.Query(`SELECT details FROM audit_events
+		WHERE project_id = ? AND event_type = 'role_created' ORDER BY id`, project.ID)
+	if err != nil {
+		t.Fatalf("read role audit: %v", err)
+	}
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		details = append(details, d)
+	}
+	if len(details) != 2 {
+		t.Fatalf("role_created entries = %v, want one per copied role", details)
+	}
+	for _, want := range []string{`"name":"monitor"`, `"template_project":"Target Study"`,
+		`"event":"visit_arm_1"`, `"instrument":"enroll"`, `"delete_values":true`, `"1":{"data":"read_only","export":"export_de_identified"}`} {
+		if !strings.Contains(details[0], want) {
+			t.Errorf("monitor role_created details = %s, want %s", details[0], want)
+		}
+	}
+	if !strings.Contains(details[1], `"project_admin":1`) {
+		t.Errorf("study admin role_created details = %s, want project_admin 1", details[1])
+	}
+}
+
 // The project name a create_project line uses is a reference to a field of the
 // current instrument, and `[fieldname]` is that reference — the same argument a
 // bare `fieldname` is, carrying the field's stored value into the new project's
@@ -881,6 +980,13 @@ func TestTransferCreateProjectStaysInsideItsTransaction(t *testing.T) {
 	}
 	e.mustCreateTransferField(t, f, "create_project",
 		"create_project record_name [Target Study] project_token project_id")
+	// A role with an override, so the role copy's reads are under the guard as well.
+	if _, err := e.Store.CreateRole(context.Background(), &db.Role{ProjectID: f.tgt, RoleName: "monitor"},
+		[]db.RoleArm{{ArmNum: 1, DataAccessLevel: "read_only", ExportLevel: "export_none"}},
+		[]db.RoleGrant{{EventID: f.visitEventID, InstrumentID: f.tgtInstrID, DataAccessLevel: "view_edit",
+			ExportLevel: "export_none"}}); err != nil {
+		t.Fatalf("template role: %v", err)
+	}
 	if _, err := e.Store.DB.Exec(
 		`UPDATE data SET value = ? WHERE project_id = ? AND record_id = ? AND unique_event_name = ? AND field_name = ?`,
 		"Guarded Study", f.src, "R1", "baseline_arm_1", "record_name"); err != nil {
@@ -912,6 +1018,9 @@ func TestTransferCreateProjectStaysInsideItsTransaction(t *testing.T) {
 	}
 	if pairs, err := e.Store.ListInstrumentEvents(ctx, project.ID); err != nil || len(pairs) != 1 {
 		t.Fatalf("cloned instrument-event mapping = %+v (%v), want the template's single pair", pairs, err)
+	}
+	if roles, err := e.Store.ListRoles(ctx, project.ID); err != nil || len(roles) != 1 {
+		t.Fatalf("cloned roles = %+v (%v), want the template's monitor", roles, err)
 	}
 }
 

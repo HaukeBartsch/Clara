@@ -542,7 +542,17 @@ func (s *Store) GetRoleByProjectName(ctx context.Context, projectID int64, name 
 }
 
 func (s *Store) ListRoles(ctx context.Context, projectID int64) ([]Role, error) {
-	rows, err := s.DB.QueryContext(ctx,
+	return listRoles(ctx, s.DB, projectID)
+}
+
+// ListRolesTx reads the roles inside the caller's transaction — the template clone of a
+// create_project transfer (REQ-API-168) copies them from the snapshot it copies the design from.
+func (s *Store) ListRolesTx(ctx context.Context, tx *sql.Tx, projectID int64) ([]Role, error) {
+	return listRoles(ctx, tx, projectID)
+}
+
+func listRoles(ctx context.Context, q dbOrTx, projectID int64) ([]Role, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT `+roleColumns+` FROM roles WHERE project_id = ? ORDER BY id`, projectID)
 	if err != nil {
 		return nil, err
@@ -563,7 +573,16 @@ const roleArmColumns = `id, role_id, arm_num, data_access_level, export_level`
 
 // ListRoleArms returns the per-arm defaults of a role in arm order (REQ-DB-009).
 func (s *Store) ListRoleArms(ctx context.Context, roleID int64) ([]RoleArm, error) {
-	rows, err := s.DB.QueryContext(ctx,
+	return listRoleArms(ctx, s.DB, roleID)
+}
+
+// ListRoleArmsTx is ListRoleArms inside the caller's transaction.
+func (s *Store) ListRoleArmsTx(ctx context.Context, tx *sql.Tx, roleID int64) ([]RoleArm, error) {
+	return listRoleArms(ctx, tx, roleID)
+}
+
+func listRoleArms(ctx context.Context, q dbOrTx, roleID int64) ([]RoleArm, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT `+roleArmColumns+` FROM role_arms WHERE role_id = ? ORDER BY arm_num`, roleID)
 	if err != nil {
 		return nil, err
@@ -586,7 +605,16 @@ const roleGrantColumns = `id, role_id, event_id, instrument_id, data_access_leve
 // instrument) order (REQ-DB-040). Only overridden pairs appear — an absent row
 // is the arm default, never a permission (REQ-AUTH-069).
 func (s *Store) ListRoleGrants(ctx context.Context, roleID int64) ([]RoleGrant, error) {
-	rows, err := s.DB.QueryContext(ctx,
+	return listRoleGrants(ctx, s.DB, roleID)
+}
+
+// ListRoleGrantsTx is ListRoleGrants inside the caller's transaction.
+func (s *Store) ListRoleGrantsTx(ctx context.Context, tx *sql.Tx, roleID int64) ([]RoleGrant, error) {
+	return listRoleGrants(ctx, tx, roleID)
+}
+
+func listRoleGrants(ctx context.Context, q dbOrTx, roleID int64) ([]RoleGrant, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT `+roleGrantColumns+` FROM role_grants WHERE role_id = ?
 		 ORDER BY event_id, instrument_id`, roleID)
 	if err != nil {

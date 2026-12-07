@@ -435,8 +435,9 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 		return nil, err
 	}
 	project.ID = projectID
+	var clonedRoles []clonedRole
 	if plan.template != nil {
-		if err := h.cloneProjectStructureTx(ctx, tx, plan.template.ID, projectID); err != nil {
+		if clonedRoles, err = h.cloneProjectStructureTx(ctx, tx, plan.template.ID, projectID); err != nil {
 			return nil, err
 		}
 	}
@@ -530,6 +531,22 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 	}); err != nil {
 		return nil, err
 	}
+	// Each copied role is a permission set the new project now holds, recorded the way
+	// one created on the Roles page is (role_created, REQ-API-057) and naming the
+	// template it came from, so the new project's trail says who may do what from its
+	// first entry on.
+	for _, role := range clonedRoles {
+		if err := h.AuditTx(ctx, tx, audit.Entry{
+			EventType: audit.RoleCreated, Source: audit.SourceUI, UserID: actor.ID, Email: actor.Email,
+			ProjectID: projectID,
+			Details: map[string]any{
+				"name": role.name, "project_admin": role.projectAdmin, "arms": role.arms, "grants": role.grants,
+				"template_project": plan.template.ProjectName,
+			},
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -537,56 +554,88 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 	return &TransferResult{TargetProject: projectName, Created: true, Copied: []string{}, SkippedEmpty: []string{}}, nil
 }
 
+// clonedRoleLevels and clonedRoleGrant are the role_created audit shape of
+// admin/roles.go (Audit_Logging_Design.md §3): arm defaults keyed by arm
+// number, overrides naming their pair.
+type clonedRoleLevels struct {
+	Data   string `json:"data"`
+	Export string `json:"export"`
+}
+
+type clonedRoleGrant struct {
+	Event        string `json:"event"`
+	Instrument   string `json:"instrument"`
+	Data         string `json:"data"`
+	Export       string `json:"export"`
+	DeleteValues bool   `json:"delete_values"`
+	EditSurveys  bool   `json:"edit_surveys"`
+}
+
+// clonedRole is one role the clone copied, as its role_created entry records it.
+type clonedRole struct {
+	name         string
+	projectAdmin int
+	arms         map[string]clonedRoleLevels
+	grants       []clonedRoleGrant
+}
+
 // cloneProjectStructureTx copies a template project's structure into the new
-// project. Every read is on tx, including the template's own rows: the clone is
+// project, and then its roles (REQ-API-168): each role keeps its name, its
+// project_admin flag, its per-arm defaults (arms keep their numbers) and its
+// per-pair overrides, moved onto the new project's copies of the same event and
+// instrument. Memberships and data access groups are not copied. Every read is on tx, including the template's own rows: the clone is
 // then one consistent snapshot of the template, so a concurrent structure edit
 // cannot map a field to an instrument this transaction never copied (the id maps
 // below are built from separate reads). A pool read here would also wait on the
 // connection this transaction holds when the pool runs empty (§10).
-func (h *Handler) cloneProjectStructureTx(ctx context.Context, tx *sql.Tx, templateID, projectID int64) error {
+func (h *Handler) cloneProjectStructureTx(ctx context.Context, tx *sql.Tx, templateID, projectID int64) ([]clonedRole, error) {
 	arms, err := h.Store.ListArmsTx(ctx, tx, templateID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	eventIDs := map[int64]int64{}
+	eventNames := map[int64]string{} // template event id → unique event name, for the audit shape
 	for _, arm := range arms {
 		newArm := arm
 		newArm.ID, newArm.ProjectID = 0, projectID
 		armID, err := h.Store.AddArmTx(ctx, tx, &newArm)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		events, err := h.Store.ListEventsByArmTx(ctx, tx, templateID, arm.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, event := range events {
 			newEvent := event
 			newEvent.ID, newEvent.ProjectID, newEvent.ArmID = 0, projectID, armID
 			eventID, err := h.Store.AddEventTx(ctx, tx, &newEvent)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			eventIDs[event.ID] = eventID
+			eventNames[event.ID] = event.UniqueEventName
 		}
 	}
 	instruments, err := h.Store.ListInstrumentsTx(ctx, tx, templateID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	instrumentIDs := map[int64]int64{}
+	instrumentNames := map[int64]string{}
 	for _, instrument := range instruments {
 		newInstrument := instrument
 		newInstrument.ID, newInstrument.ProjectID = 0, projectID
 		instrumentID, err := h.Store.AddInstrumentTx(ctx, tx, &newInstrument)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		instrumentIDs[instrument.ID] = instrumentID
+		instrumentNames[instrument.ID] = instrument.Name
 	}
 	fields, err := h.Store.ListFieldsTx(ctx, tx, templateID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	fieldIDs := map[int64]int64{}
 	for _, field := range fields {
@@ -594,13 +643,13 @@ func (h *Handler) cloneProjectStructureTx(ctx context.Context, tx *sql.Tx, templ
 		newField.ID, newField.ProjectID, newField.InstrumentID = 0, projectID, instrumentIDs[field.InstrumentID]
 		fieldID, err := h.Store.AddFieldTx(ctx, tx, &newField)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		fieldIDs[field.ID] = fieldID
 	}
 	pairs, err := h.Store.ListInstrumentEventsTx(ctx, tx, templateID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, pair := range pairs {
 		query := `INSERT INTO instrument_events (instrument_id, event_id, is_repeating) VALUES (?, ?, ?)`
@@ -609,13 +658,13 @@ func (h *Handler) cloneProjectStructureTx(ctx context.Context, tx *sql.Tx, templ
 			repeating = 1
 		}
 		if _, err := tx.ExecContext(ctx, query, instrumentIDs[pair.InstrumentID], eventIDs[pair.EventID], repeating); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	deps, err := tx.QueryContext(ctx, `SELECT calculated_field_id, ref_unique_event_name, ref_field_name
 			FROM calculated_dependencies WHERE project_id = ?`, templateID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type dependency struct {
 		fieldID int64
@@ -627,21 +676,82 @@ func (h *Handler) cloneProjectStructureTx(ctx context.Context, tx *sql.Tx, templ
 		var dep dependency
 		if err := deps.Scan(&dep.fieldID, &dep.event, &dep.field); err != nil {
 			deps.Close()
-			return err
+			return nil, err
 		}
 		copiedDeps = append(copiedDeps, dep)
 	}
 	if err := deps.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	for _, dep := range copiedDeps {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO calculated_dependencies
 				(project_id, calculated_field_id, ref_unique_event_name, ref_field_name) VALUES (?, ?, ?, ?)`,
 			projectID, fieldIDs[dep.fieldID], dep.event, dep.field); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return h.cloneRolesTx(ctx, tx, templateID, projectID, arms, eventIDs, instrumentIDs, eventNames, instrumentNames)
+}
+
+// cloneRolesTx copies the template's roles once the design they refer to has
+// been copied. A grant whose pair did not come along (a stale row of a pair the
+// template no longer maps) is left behind, as the Roles page would ignore it.
+func (h *Handler) cloneRolesTx(ctx context.Context, tx *sql.Tx, templateID, projectID int64, arms []db.Arm,
+	eventIDs, instrumentIDs map[int64]int64, eventNames, instrumentNames map[int64]string) ([]clonedRole, error) {
+	roles, err := h.Store.ListRolesTx(ctx, tx, templateID)
+	if err != nil {
+		return nil, err
+	}
+	var out []clonedRole
+	for _, role := range roles {
+		roleArms, err := h.Store.ListRoleArmsTx(ctx, tx, role.ID)
+		if err != nil {
+			return nil, err
+		}
+		grants, err := h.Store.ListRoleGrantsTx(ctx, tx, role.ID)
+		if err != nil {
+			return nil, err
+		}
+		// Every arm of the project appears in the audit shape, an ungranted one at its
+		// no-access default — what the Roles page shows for it.
+		levels := make(map[string]clonedRoleLevels, len(arms))
+		for _, arm := range arms {
+			levels[fmt.Sprint(arm.ArmNum)] = clonedRoleLevels{Data: "no_access", Export: "export_none"}
+		}
+		newArms := make([]db.RoleArm, 0, len(roleArms))
+		for _, ra := range roleArms {
+			key := fmt.Sprint(ra.ArmNum)
+			if _, known := levels[key]; !known {
+				continue // a stale row of an arm the template no longer has
+			}
+			newArms = append(newArms, db.RoleArm{ArmNum: ra.ArmNum, DataAccessLevel: ra.DataAccessLevel, ExportLevel: ra.ExportLevel})
+			levels[key] = clonedRoleLevels{Data: ra.DataAccessLevel, Export: ra.ExportLevel}
+		}
+		newGrants := make([]db.RoleGrant, 0, len(grants))
+		named := make([]clonedRoleGrant, 0, len(grants))
+		for _, g := range grants {
+			eventID, eventKnown := eventIDs[g.EventID]
+			instrumentID, instrumentKnown := instrumentIDs[g.InstrumentID]
+			if !eventKnown || !instrumentKnown {
+				continue
+			}
+			newGrants = append(newGrants, db.RoleGrant{EventID: eventID, InstrumentID: instrumentID,
+				DataAccessLevel: g.DataAccessLevel, ExportLevel: g.ExportLevel,
+				DeleteValues: g.DeleteValues, EditSurveys: g.EditSurveys})
+			named = append(named, clonedRoleGrant{Event: eventNames[g.EventID], Instrument: instrumentNames[g.InstrumentID],
+				Data: g.DataAccessLevel, Export: g.ExportLevel, DeleteValues: g.DeleteValues, EditSurveys: g.EditSurveys})
+		}
+		newRole := &db.Role{ProjectID: projectID, RoleName: role.RoleName, ProjectAdmin: role.ProjectAdmin}
+		if _, err := h.Store.CreateRoleTx(ctx, tx, newRole, newArms, newGrants); err != nil {
+			return nil, err
+		}
+		projectAdmin := 0
+		if role.ProjectAdmin {
+			projectAdmin = 1
+		}
+		out = append(out, clonedRole{name: role.RoleName, projectAdmin: projectAdmin, arms: levels, grants: named})
+	}
+	return out, nil
 }
 
 func (h *Handler) executeRecordTransfer(ctx context.Context, actor *db.User, srcProjectID int64, recordID, event string,
