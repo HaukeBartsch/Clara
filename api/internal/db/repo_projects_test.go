@@ -45,6 +45,8 @@ func TestProjectRoundTrip(t *testing.T) {
 		StartDate:        ns("2026-02-01"),
 		EndDate:          ns("2027-02-01"),
 		ParticipantNames: "8DISC[0-9][0-9][0-9]",
+		// Multi-line, with a CRLF and trailing blanks: stored as given (REQ-DB-059).
+		Description: ns("Population cohort.\nFollow-up every second year.\r\n  Indented — æøå.  "),
 	}
 	id, err := s.CreateProject(ctx, want)
 	if err != nil {
@@ -73,6 +75,7 @@ func TestProjectRoundTrip(t *testing.T) {
 	checkField(t, "start_date", got.StartDate, want.StartDate)
 	checkField(t, "end_date", got.EndDate, want.EndDate)
 	checkField(t, "participant_names", got.ParticipantNames, want.ParticipantNames)
+	checkField(t, "description", got.Description, want.Description)
 
 	// Creation time defaults to server UTC (REQ-DB-005) and every project
 	// starts in development mode (REQ-DB-034).
@@ -109,6 +112,7 @@ func TestProjectNullables(t *testing.T) {
 		"rek_end_date":   got.RekEndDate,
 		"start_date":     got.StartDate,
 		"end_date":       got.EndDate,
+		"description":    got.Description,
 	} {
 		if ns.Valid {
 			t.Errorf("%s = %q, want unset on a bare project", name, ns.String)
@@ -219,6 +223,7 @@ func TestUpdateProjectLeavesCreationTimeAndMode(t *testing.T) {
 	updated.ProjectName = "NEW-" + t.Name()
 	updated.Organization = "OsloMet"
 	updated.PIName = "New Investigator"
+	updated.Description = ns("First line\nSecond line")
 	// A stale mode on the struct must not reach the column.
 	updated.Mode = ModeAnalysis
 	if err := s.UpdateProject(ctx, &updated); err != nil {
@@ -234,6 +239,19 @@ func TestUpdateProjectLeavesCreationTimeAndMode(t *testing.T) {
 	}
 	if got.Organization != "OsloMet" || got.PIName != "New Investigator" {
 		t.Errorf("identity fields not updated: %+v", got)
+	}
+	checkField(t, "description", got.Description, updated.Description)
+
+	// Clearing writes NULL back (REQ-DB-059).
+	updated.Description = sql.NullString{}
+	if err := s.UpdateProject(ctx, &updated); err != nil {
+		t.Fatalf("UpdateProject (clear description): %v", err)
+	}
+	if got, err = s.GetProject(ctx, id); err != nil {
+		t.Fatalf("GetProject after clearing: %v", err)
+	}
+	if got.Description.Valid {
+		t.Errorf("description = %q after clearing, want NULL", got.Description.String)
 	}
 	if got.Mode != ModeProduction {
 		t.Errorf("mode = %q after UpdateProject, want production (the mode is not a mutable project field)", got.Mode)

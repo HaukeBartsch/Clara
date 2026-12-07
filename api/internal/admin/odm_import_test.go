@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"net/http"
 	"os"
@@ -438,6 +439,105 @@ func TestImportODMProjectMetadataOverrides(t *testing.T) {
 		project.RekEndDate.String != "2026-12-31" || project.StartDate.String != "2026-02-01" ||
 		project.EndDate.String != "2026-11-30" {
 		t.Errorf("optional metadata = %+v", project)
+	}
+}
+
+// TestODMProjectDescriptionRoundTrip: a multi-line description (REQ-DB-059) is the
+// study's prose in each dialect — 1.3 StudyDescription, 2.0 Study/Description — and
+// returns unchanged through clara:Project/@description on import (§3.1). Without one
+// the study prose stays the project name, and the copy has no description either.
+func TestODMProjectDescriptionRoundTrip(t *testing.T) {
+	text := "Population cohort.\nFollow-up every second year.\n\n  Indented — æøå & <tags>."
+	for _, tc := range []struct {
+		version, query string
+		prose          func(doc []byte) string
+	}{
+		{"1.3", "", func(doc []byte) string {
+			var v struct {
+				Desc string `xml:"Study>GlobalVariables>StudyDescription"`
+			}
+			_ = xml.Unmarshal(doc, &v)
+			return v.Desc
+		}},
+		{"2.0", "?odm_version=2.0", func(doc []byte) string {
+			var v struct {
+				Desc string `xml:"Study>Description>TranslatedText"`
+			}
+			_ = xml.Unmarshal(doc, &v)
+			return v.Desc
+		}},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			e := newEnv(t)
+			admin := e.mustAdmin("odm-description@example.org")
+			sourceID := e.seedInterchange()
+			ctx := context.Background()
+			source, err := e.Store.GetProject(ctx, sourceID)
+			if err != nil || source == nil {
+				t.Fatalf("GetProject: %v", err)
+			}
+
+			// Without a description the study prose is the name, and none is invented.
+			exported := e.do("GET", "/api/v1/projects/"+itoa(sourceID)+"/export/odm"+tc.query, nil, admin)
+			if exported.Code != http.StatusOK {
+				t.Fatalf("export status = %d: %s", exported.Code, exported.Body.String())
+			}
+			if got := tc.prose(exported.Body.Bytes()); got != source.ProjectName {
+				t.Errorf("study prose without a description = %q, want the name %q", got, source.ProjectName)
+			}
+			rec := e.do("POST", "/api/v1/projects/import/odm?project_name=Bare%20Copy", exported.Body.String(), admin)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("import status = %d: %s", rec.Code, rec.Body.String())
+			}
+			var report odmImportReport
+			e.decode(rec, &report)
+			if copy, _ := e.Store.GetProject(ctx, report.ProjectID); copy == nil || copy.Description.Valid {
+				t.Errorf("copy of a project without a description = %+v, want none", copy)
+			}
+
+			source.Description = sql.NullString{String: text, Valid: true}
+			if err := e.Store.UpdateProject(ctx, source); err != nil {
+				t.Fatalf("UpdateProject: %v", err)
+			}
+			exported = e.do("GET", "/api/v1/projects/"+itoa(sourceID)+"/export/odm"+tc.query, nil, admin)
+			if exported.Code != http.StatusOK {
+				t.Fatalf("export status = %d: %s", exported.Code, exported.Body.String())
+			}
+			if got := tc.prose(exported.Body.Bytes()); got != text {
+				t.Errorf("study prose = %q, want the description %q", got, text)
+			}
+			rec = e.do("POST", "/api/v1/projects/import/odm?project_name=Described%20Copy", exported.Body.String(), admin)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("import status = %d: %s", rec.Code, rec.Body.String())
+			}
+			report = odmImportReport{}
+			e.decode(rec, &report)
+			copy, err := e.Store.GetProject(ctx, report.ProjectID)
+			if err != nil || copy == nil {
+				t.Fatalf("GetProject(copy): %v", err)
+			}
+			if copy.Description.String != text {
+				t.Errorf("imported description = %q, want %q (line breaks and markup intact)", copy.Description.String, text)
+			}
+
+			// The form's value wins over the document's, and an empty one clears it (REQ-ODM-006).
+			for _, o := range []struct{ query, want string }{
+				{"&description=From%20the%20form%0ASecond%20line", "From the form\nSecond line"},
+				{"&description=", ""},
+			} {
+				rec = e.do("POST", "/api/v1/projects/import/odm?project_name=Override"+itoa(int64(len(o.want)))+o.query,
+					exported.Body.String(), admin)
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("override import status = %d: %s", rec.Code, rec.Body.String())
+				}
+				report = odmImportReport{}
+				e.decode(rec, &report)
+				got, _ := e.Store.GetProject(ctx, report.ProjectID)
+				if got == nil || got.Description.String != o.want || got.Description.Valid != (o.want != "") {
+					t.Errorf("description with %q = %+v, want %q", o.query, got, o.want)
+				}
+			}
+		})
 	}
 }
 

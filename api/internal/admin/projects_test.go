@@ -487,6 +487,100 @@ func TestProjectUpdate(t *testing.T) {
 	}
 }
 
+// TestProjectDescription: the optional multi-line description (REQ-DB-059) is
+// stored as given on create, returned by the detail read, changed and cleared by
+// PUT with an audited old/new pair, and "" means none: it reads back as null, the
+// same as a project created without one.
+func TestProjectDescription(t *testing.T) {
+	e := newEnv(t)
+	admin := e.mustAdmin("admin@example.org")
+	text := "Population cohort.\nFollow-up every second year.\n\n  Indented — æøå."
+
+	rec := e.do("POST", "/api/v1/projects", map[string]any{
+		"project_name": "DESCR", "organization": "OUS",
+		"pi_name": "Ole Bull", "pi_email": "ole@example.org",
+		"participant_names": "DESCR_[0-9][0-9][0-9]", "description": text,
+	}, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var created projectObject
+	e.decode(rec, &created)
+	if created.Description == nil || *created.Description != text {
+		t.Fatalf("created description = %v, want %q", created.Description, text)
+	}
+	pid := itoa(created.ID)
+
+	rec = e.do("GET", "/api/v1/projects/"+pid, nil, admin)
+	var d projectDetail
+	e.decode(rec, &d)
+	if d.Description == nil || *d.Description != text {
+		t.Errorf("detail description = %v, want %q", d.Description, text)
+	}
+
+	// Change it: audited with old and new, line breaks intact.
+	changed := "Line one\nLine two"
+	rec = e.do("PUT", "/api/v1/projects/"+pid, map[string]any{"description": changed}, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	d = projectDetail{}
+	e.decode(rec, &d)
+	if d.Description == nil || *d.Description != changed {
+		t.Errorf("updated description = %v, want %q", d.Description, changed)
+	}
+	var details string
+	if err := e.Store.DB.QueryRow(`SELECT details FROM audit_events
+		WHERE event_type = 'project_updated' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil {
+		t.Fatalf("audit query: %v", err)
+	}
+	for _, want := range []string{`"description"`, `"new":"Line one\nLine two"`} {
+		if !contains(details, want) {
+			t.Errorf("audit details = %s, want %s", details, want)
+		}
+	}
+
+	// "" clears it like null: one stored form for "none".
+	rec = e.do("PUT", "/api/v1/projects/"+pid, map[string]any{"description": ""}, admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clearing PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	d = projectDetail{}
+	e.decode(rec, &d)
+	if d.Description != nil {
+		t.Errorf("description after clearing = %q, want null", *d.Description)
+	}
+	stored, err := e.Store.GetProject(context.Background(), created.ID)
+	if err != nil || stored == nil || stored.Description.Valid {
+		t.Errorf("stored description after clearing = %+v (%v), want NULL", stored, err)
+	}
+	before := len(e.auditTypes())
+	rec = e.do("PUT", "/api/v1/projects/"+pid, map[string]any{"description": nil}, admin)
+	if rec.Code != http.StatusOK || len(e.auditTypes()) != before {
+		t.Errorf("clearing an absent description: status %d, audit entries %d → %d, want 200 and none",
+			rec.Code, before, len(e.auditTypes()))
+	}
+
+	// A wrong type is refused; created with "" is the same as created without.
+	rec = e.do("PUT", "/api/v1/projects/"+pid, map[string]any{"description": 7}, admin)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("numeric description: status = %d, want 400", rec.Code)
+	}
+	rec = e.do("POST", "/api/v1/projects", map[string]any{
+		"project_name": "NODESCR", "organization": "OUS",
+		"pi_name": "Ole Bull", "pi_email": "ole@example.org",
+		"participant_names": "NODESCR_[0-9][0-9][0-9]", "description": "",
+	}, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create with empty description: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var bare projectObject
+	e.decode(rec, &bare)
+	if bare.Description != nil {
+		t.Errorf("description created as \"\" = %q, want null", *bare.Description)
+	}
+}
+
 // TestProjectRecordNaming: the detail carries record_naming, 'manual' by
 // default (REQ-DB-045); PUT switches between the two modes and audits old
 // and new; any other value is 400; an idempotent repeat writes nothing

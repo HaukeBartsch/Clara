@@ -42,7 +42,15 @@ func TestMigrateRepeatingInstruments(t *testing.T) {
 		}
 	}
 
-	pid, err := s.CreateProject(ctx, &Project{ProjectName: "pre-0015"})
+	// The project row is written in the pre-0015 columns: CreateProject writes
+	// today's, which an older schema does not have (migration 0027 added one).
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO projects (project_name, organization,
+		pi_name, pi_email, participant_names, creation_time)
+		VALUES ('pre-0015', '', '', '', '', '2026-10-01 10:00:00')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := res.LastInsertId()
 	if err != nil {
 		t.Fatal(err)
 	}

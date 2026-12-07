@@ -904,6 +904,11 @@ tr.clara-field-missing > :first-child {
   white-space: pre-wrap;
 }
 
+/* The project description on the overview keeps its line breaks (REQ-DB-059). */
+.clara-project-description {
+  white-space: pre-line;
+}
+
 .clara-matrix th[scope="row"] {
   min-width: 12rem;
 }

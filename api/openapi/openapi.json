@@ -1840,6 +1840,7 @@
           { "name": "rek_end_date", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "start_date", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "end_date", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "description", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The project description (REQ-DB-059); overrides the document's `clara:Project/@description`, and an empty value clears it." },
           { "name": "dry_run", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1"] }, "description": "Validate the whole document and answer the report without writing (REQ-ODM-046)." }
         ],
         "requestBody": {
@@ -3279,7 +3280,8 @@
           "rek_end_date": { "type": "string", "description": "YYYY-MM-DD." },
           "start_date": { "type": "string", "description": "YYYY-MM-DD." },
           "end_date": { "type": "string", "description": "YYYY-MM-DD." },
-          "participant_names": { "type": "string", "description": "The record-naming pattern (REQ-DB-007), e.g. `8DISC[0-9][0-9][0-9]`." }
+          "participant_names": { "type": "string", "description": "The record-naming pattern (REQ-DB-007), e.g. `8DISC[0-9][0-9][0-9]`." },
+          "description": { "type": ["string", "null"], "description": "Optional free text, multi-line, stored as given (REQ-DB-059); `null` or `\"\"` means none." }
         }
       },
       "ProjectUpdate": {
@@ -3298,7 +3300,8 @@
           "rek_end_date": { "type": "string" },
           "start_date": { "type": "string" },
           "end_date": { "type": "string" },
-          "participant_names": { "type": "string" }
+          "participant_names": { "type": "string" },
+          "description": { "type": ["string", "null"], "description": "Multi-line free text, stored as given (REQ-DB-059); `null` or `\"\"` clears it." }
         }
       },
       "ProjectDetail": {
@@ -3320,6 +3323,7 @@
           "end_date": { "type": ["string", "null"] },
           "participant_names": { "type": "string" },
           "creation_time": { "$ref": "#/components/schemas/Timestamp" },
+          "description": { "type": ["string", "null"], "description": "The project description (REQ-DB-059); `null` when it has none." },
           "record_count": { "type": "integer", "description": "The project's record total (REQ-UI-017)." },
           "arms": { "type": "array", "items": { "$ref": "#/components/schemas/ArmWithEvents" } },
           "instruments": { "type": "array", "items": { "$ref": "#/components/schemas/Instrument" } },

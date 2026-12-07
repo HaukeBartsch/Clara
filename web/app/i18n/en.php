@@ -772,6 +772,7 @@ return [
     'admin.projects.field.rek_end_date' => 'REK end date',
     'admin.projects.field.start_date' => 'Start date',
     'admin.projects.field.end_date' => 'End date',
+    'admin.projects.field.description' => 'Description',
 
     // Control Panel — Audits (§5.6, REQ-UI-016).
     'admin.audits.title' => 'Audits',

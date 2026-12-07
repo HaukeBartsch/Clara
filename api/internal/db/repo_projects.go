@@ -13,7 +13,8 @@ import (
 
 const projectColumns = `id, project_name, organization, pi_name, pi_email,
 	dm_name, dm_email, rek_number, rek_start_date, rek_end_date,
-	start_date, end_date, participant_names, creation_time, mode, record_naming`
+	start_date, end_date, participant_names, creation_time, mode, record_naming,
+	description`
 
 func scanProject(row interface{ Scan(dest ...any) error }) (Project, error) {
 	var (
@@ -26,10 +27,12 @@ func scanProject(row interface{ Scan(dest ...any) error }) (Project, error) {
 		startDate any
 		endDate   any
 		creation  any
+		descr     any
 	)
 	err := row.Scan(&p.ID, &p.ProjectName, &p.Organization, &p.PIName, &p.PIEmail,
 		&dmName, &dmEmail, &rekNumber, &rekStart, &rekEnd,
-		&startDate, &endDate, &p.ParticipantNames, &creation, &p.Mode, &p.RecordNaming)
+		&startDate, &endDate, &p.ParticipantNames, &creation, &p.Mode, &p.RecordNaming,
+		&descr)
 	if err != nil {
 		return p, err
 	}
@@ -56,6 +59,9 @@ func scanProject(row interface{ Scan(dest ...any) error }) (Project, error) {
 	}
 	if v, ok := datetimeString(creation); ok {
 		p.CreationTime = v
+	}
+	if v, ok := nullAnyString(descr); ok {
+		p.Description = sql.NullString{String: v, Valid: true}
 	}
 	return p, nil
 }
@@ -110,11 +116,12 @@ func (s *Store) CreateProjectTx(ctx context.Context, tx *sql.Tx, p *Project) (in
 		nullStr(p.DMName), nullStr(p.DMEmail), nullStr(p.RekNumber),
 		nullStr(p.RekStartDate), nullStr(p.RekEndDate),
 		nullStr(p.StartDate), nullStr(p.EndDate), p.ParticipantNames, p.CreationTime,
-		p.Mode, p.RecordNaming}
+		p.Mode, p.RecordNaming, nullStr(p.Description)}
 	const columns = `project_name, organization, pi_name, pi_email,
 			dm_name, dm_email, rek_number, rek_start_date, rek_end_date,
-			start_date, end_date, participant_names, creation_time, mode, record_naming`
-	const values = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+			start_date, end_date, participant_names, creation_time, mode, record_naming,
+			description`
+	const values = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
 
 	// Project ids are never reused (REQ-DB-055, Database_Schema_Design.md §4):
 	// the audit trail keeps a deleted project's entries under its id. MariaDB's
@@ -241,12 +248,13 @@ func (s *Store) UpdateProjectTx(ctx context.Context, tx *sql.Tx, p *Project) err
 			project_name = ?, organization = ?, pi_name = ?, pi_email = ?,
 			dm_name = ?, dm_email = ?, rek_number = ?,
 			rek_start_date = ?, rek_end_date = ?, start_date = ?, end_date = ?,
-			participant_names = ?, record_naming = ?
+			participant_names = ?, record_naming = ?, description = ?
 		 WHERE id = ?`,
 		p.ProjectName, p.Organization, p.PIName, p.PIEmail,
 		nullStr(p.DMName), nullStr(p.DMEmail), nullStr(p.RekNumber),
 		nullStr(p.RekStartDate), nullStr(p.RekEndDate),
-		nullStr(p.StartDate), nullStr(p.EndDate), p.ParticipantNames, p.RecordNaming, p.ID)
+		nullStr(p.StartDate), nullStr(p.EndDate), p.ParticipantNames, p.RecordNaming,
+		nullStr(p.Description), p.ID)
 	return err
 }
 

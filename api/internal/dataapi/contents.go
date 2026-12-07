@@ -62,7 +62,8 @@ func (h *Handler) contentProject(ctx context.Context, w http.ResponseWriter, enc
 	info := projectInfo{
 		ProjectID:             strconv.FormatInt(pr.ID, 10),
 		ProjectName:           pr.ProjectName,
-		ProjectTitle:          pr.ProjectName, // no separate title is stored
+		ProjectTitle:          pr.ProjectName,        // no separate title is stored
+		ProjectDescription:    pr.Description.String, // REQ-DB-059; "" when none
 		ProjectPiName:         pr.PIName,
 		ProjectPiEmail:        pr.PIEmail,
 		ProjectRekNumber:      pr.RekNumber.String,
@@ -75,6 +76,9 @@ func (h *Handler) contentProject(ctx context.Context, w http.ResponseWriter, enc
 		ProjectLanguage:       "English",
 		ProjectPiFirstName:    pr.PIName, // first name is not stored separately
 		DisplayTodayNowButton: "1",
+		// REDCap keeps a project's free-text notes under project_notes, so a REDCap
+		// client finds the description there too (API_Endpoints_Design.md §3.3).
+		ProjectNotes: pr.Description.String,
 	}
 	if ins, err := h.Store.ListInstruments(ctx, pr.ID); err != nil {
 		h.storeError(w, enc, err)

@@ -27,7 +27,8 @@ $summary = $summary ?? ['records' => 0, 'instruments' => 0, 'fields' => 0];
 /** @var array<string, string> $metadata */
 $metadata = $metadata ?? [];
 
-/** metadata field name → the catalog key holding its label (the §6.1 block). */
+/** metadata field name → the catalog key holding its label (the §6.1 block). The description has
+ *  no row: it is shown under the heading, as the study's own words (REQ-DB-059). */
 $labels = [
     'project_name' => 'project.field.project_name',
     'organization' => 'project.field.organization',
@@ -45,6 +46,11 @@ $labels = [
 ?>
 <h1 class="h4 mb-3"><?= View::e($metadata['project_name'] ?? '') ?>
     <?php $badgeMode = $mode ?? ''; require __DIR__ . '/partials/mode-badge.php'; ?></h1>
+
+<?php if (($metadata['description'] ?? '') !== ''): ?>
+    <!-- The project description (REQ-DB-059): escaped like every value, its line breaks kept by CSS. -->
+    <p class="mb-4 clara-project-description"><?= View::e($metadata['description']) ?></p>
+<?php endif; ?>
 
 <!-- Summary (REQ-UI-017): the three counts, from the one detail read this page makes. -->
 <div class="row row-cols-1 row-cols-sm-3 g-2 mb-4 clara-summary">

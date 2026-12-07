@@ -426,13 +426,19 @@ func (p *odmPlan) writeMetadata(w odmWriter) error {
 		kv{"ProtocolName", p.project.ProjectName}); err != nil { // §3.1: repeated for readers that show it
 		return err
 	}
+	// The study's prose is the project description (REQ-DB-059, §3.1); a project
+	// without one repeats its name there, as every export did before it had one.
+	studyDescription := p.project.ProjectName
+	if p.project.Description.String != "" {
+		studyDescription = p.project.Description.String
+	}
 	if p.v13 {
 		if err := w.start("GlobalVariables"); err != nil {
 			return err
 		}
 		for _, el := range [][2]string{
 			{"StudyName", p.project.ProjectName},
-			{"StudyDescription", p.project.ProjectName},
+			{"StudyDescription", studyDescription},
 			{"ProtocolName", p.project.ProjectName}, // repeats the name for readers that show it (§3.1)
 		} {
 			if err := w.enc.EncodeElement(el[1], odmStart(el[0])); err != nil {
@@ -442,7 +448,7 @@ func (p *odmPlan) writeMetadata(w odmWriter) error {
 		if err := w.end("GlobalVariables"); err != nil {
 			return err
 		}
-	} else if err := w.text("Description", p.project.ProjectName); err != nil {
+	} else if err := w.text("Description", studyDescription); err != nil {
 		return err // 2.0's study-level prose slot, where StudyDescription used to sit
 	}
 
@@ -879,7 +885,9 @@ func (p *odmPlan) writeMethods(w odmWriter) error {
 }
 
 // writeExtension carries the project-level facts ODM 1.3.2 has no element for
-// (§3.1, §5) — sponsor and investigator names, the REK number and dates, and arms
+// (§3.1, §5) — sponsor and investigator names, the REK number and dates, the
+// description (the round-trip carrier: StudyDescription alone cannot tell a
+// description from the name written in its place), and arms
 // that hold no events of their own. It sits last inside MetaDataVersion, where the
 // schema's element-extension hook is.
 func (p *odmPlan) writeExtension(w odmWriter) error {
@@ -889,7 +897,9 @@ func (p *odmPlan) writeExtension(w odmWriter) error {
 		kv{"dmEmail", p.project.DMEmail.String}, kv{"rekNumber", p.project.RekNumber.String},
 		kv{"rekStartDate", p.project.RekStartDate.String}, kv{"rekEndDate", p.project.RekEndDate.String},
 		kv{"startDate", p.project.StartDate.String}, kv{"endDate", p.project.EndDate.String},
-		kv{"recordNaming", p.project.RecordNaming}); err != nil {
+		kv{"recordNaming", p.project.RecordNaming},
+		// Line breaks travel as &#xA; in the attribute, so the text returns as stored.
+		kv{"description", p.project.Description.String}); err != nil {
 		return err
 	}
 	for _, a := range p.arms {

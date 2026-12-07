@@ -596,6 +596,7 @@
     "admin.projects.field.rek_end_date": "REK-sluttdato",
     "admin.projects.field.start_date": "Startdato",
     "admin.projects.field.end_date": "Sluttdato",
+    "admin.projects.field.description": "Skildring",
     "admin.audits.title": "Revisjonar",
     "admin.audits.type": "Logg",
     "admin.audits.type.events": "Hendingar",

@@ -230,6 +230,7 @@ func applyODMProjectOverrides(project *db.Project, values map[string][]string) {
 		"dm_name": &project.DMName, "dm_email": &project.DMEmail, "rek_number": &project.RekNumber,
 		"rek_start_date": &project.RekStartDate, "rek_end_date": &project.RekEndDate,
 		"start_date": &project.StartDate, "end_date": &project.EndDate,
+		"description": &project.Description, // REQ-DB-059
 	} {
 		if value, ok := get(key); ok {
 			*target = sql.NullString{String: value, Valid: value != ""}
@@ -1436,7 +1437,9 @@ func odmPutREDCapImpliedEvent(d *stagedDesign, plan *odmBuildPlan, unique string
 }
 
 // applyProjectExtension fills the project columns the extension carries (§3.1):
-// organization, the two people, the REK number and dates, the record naming mode.
+// organization, the two people, the REK number and dates, the record naming mode,
+// the description (REQ-DB-059). A partner's StudyDescription is never read as one:
+// REDCap writes a sentence about the export there, not a description of the study.
 func applyProjectExtension(p *db.Project, attrs map[string]string) {
 	if attrs == nil {
 		return
@@ -1451,6 +1454,7 @@ func applyProjectExtension(p *db.Project, attrs map[string]string) {
 	p.RekEndDate = nullStrExt(attrs, "rekEndDate")
 	p.StartDate = nullStrExt(attrs, "startDate")
 	p.EndDate = nullStrExt(attrs, "endDate")
+	p.Description = nullStrExt(attrs, "description")
 	if naming := attrs["recordNaming"]; naming == db.RecordNamingAuto || naming == db.RecordNamingManual {
 		p.RecordNaming = naming
 	}

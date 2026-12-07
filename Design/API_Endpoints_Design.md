@@ -114,7 +114,7 @@ Any valid token for the project suffices. JSON response (array with one object):
   "project_id": "33",
   "project_name": "MOBA",
   "project_title": "MOBA study",
-  "project_description": "",
+  "project_description": "Population cohort.\nFollow-up every second year.",
   "project_pi_name": "Ole Bull",
   "project_pi_email": "ole.bull@example.org",
   "project_rek_number": "REK-202/123",
@@ -131,7 +131,7 @@ Any valid token for the project suffices. JSON response (array with one object):
 }]
 ```
 
-Standard REDCap project-info keys the system does not store are returned with neutral values (`"0"` / `""`) rather than omitted, so naive parsers keep working (REQ-API-018) — including `project_end_provision`, which is not stored (GD-17; if the owner records one, it is data in an instrument such as `DataTransferProjects`, REQ-DB-032). CSV: a single row of those key/value pairs. `has_repeating_instruments_or_events` is `"1"` once any (instrument, event) pair repeats (REQ-API-155).
+Standard REDCap project-info keys the system does not store are returned with neutral values (`"0"` / `""`) rather than omitted, so naive parsers keep working (REQ-API-018) — including `project_end_provision`, which is not stored (GD-17; if the owner records one, it is data in an instrument such as `DataTransferProjects`, REQ-DB-032). `project_description` is the project's description (REQ-DB-059) as stored, line breaks included, and `""` when it has none; the classic `project_notes` key carries the same text, because REDCap keeps a project's free-text notes there and a REDCap client looks for them under that name. CSV: a single row of those key/value pairs (a multi-line description is quoted like any value holding a line break). `has_repeating_instruments_or_events` is `"1"` once any (instrument, event) pair repeats (REQ-API-155).
 
 ### 3.4 `content=metadata` (REQ-API-019)
 
@@ -614,9 +614,12 @@ Administrator (requires `is_admin`), REQ-API-116: `POST /api/v1/users/{id}/tfa/r
   "rek_number": "REK-202/123", "rek_start_date": "2026-01-01", "rek_end_date": "2028-01-01",
   "start_date": "2026-01-01", "end_date": "2028-01-01",
   "participant_names": "MOBA[0-9][0-9][0-9]",
-  "record_naming": "manual"
+  "record_naming": "manual",
+  "description": "Population cohort.\nFollow-up every second year."
 }
 ```
+
+`description` (REQ-DB-059) is optional free text, multi-line, stored as given — the API neither trims it nor rewrites its line breaks. It is nullable like `dm_name`: omitted, `null` or `""` means none — an empty description is stored as `NULL`, so a project without one has a single form — and on `PUT` either `null` or `""` clears it. Every project object of this section carries it, `null` when the project has none.
 
 The removed attributes — `end_provision`, the `option_*` flags, `agreed_to_end_user_contract`, `event_names` — are rejected as unknown attributes (400 `invalid_request`, REQ-API-052); if the owner wants them they are data in an ordinary instrument (e.g. `DataTransferProjects`, REQ-DB-032). A duplicate `project_name` → 409 `conflict`. Creation is single-arm (REQ-DB-011, DEV-API-4): the API creates **arm 1 only**, together with its first event **`baseline`** (`unique_event_name = baseline_arm_1`, timepoint `period = 0`) and one instrument **`instrument`** — every project holds at least one arm, event and instrument from creation on (§4.9/§4.10, REQ-API-050). Further events are added afterwards through `POST /api/v1/projects/{id}/events` (REQ-API-062; creation takes no `event_names`, GD-17). 201 — the project object (`id` + the supplied fields + `creation_time`). Audit `project_created`.
 

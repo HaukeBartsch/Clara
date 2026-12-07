@@ -40,6 +40,7 @@ var wantFiles = []string{
 	"0024_oidc_logout_jtis.sql",
 	"0025_organization_text.sql",
 	"0026_username.sql",
+	"0027_project_description.sql",
 }
 
 var dialects = []string{"sqlite", "mariadb"}

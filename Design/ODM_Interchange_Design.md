@@ -94,6 +94,7 @@ Order inside `MetaDataVersion` follows the schema's sequence — 1.3.2: `Protoco
 | `rek_number` | `clara:Project/@rekNumber` |
 | `rek_start_date`, `rek_end_date`, `start_date`, `end_date` | `clara:Project` attributes (dates as `YYYY-MM-DD`) |
 | `record_naming` | `clara:Project/@recordNaming` |
+| `description` (REQ-DB-059) | `clara:Project/@description` — the round-trip carrier: the attribute keeps line breaks as `&#xA;`, so the text returns as stored. It is also the study's prose: 1.3 `GlobalVariables/StudyDescription`, 2.0 `Study/Description`. A project without a description writes the project name there, as before. Import reads the description from the extension only; a partner's `StudyDescription` — REDCap writes a sentence naming the export — is not taken for one |
 | — | `ProtocolName` repeats the project name (required by nothing, useful to readers that show it) |
 
 ### 3.2 Events and arms
@@ -236,7 +237,7 @@ Namespace `urn:x-clara:odm-ext:v1`, nested in the element the data belongs to. A
 
 | Element | Where | Attributes / content | Carries |
 |---|---|---|---|
-| `clara:Project` | `Study` | `organization`, `piName`, `piEmail`, `dmName`, `dmEmail`, `rekNumber`, `rekStartDate`, `rekEndDate`, `startDate`, `endDate`, `recordNaming` | §3.1 |
+| `clara:Project` | `Study` | `organization`, `piName`, `piEmail`, `dmName`, `dmEmail`, `rekNumber`, `rekStartDate`, `rekEndDate`, `startDate`, `endDate`, `recordNaming`, `description` | §3.1 |
 | `clara:Event` | each `StudyEventDef` | `armNum`, `eventName`, `period`, `safeRegionStart`, `safeRegionEnd`, `oidSource` (the unsanitized name when the OID was rewritten, O-1), `repeatingForms` (the OIDs repeating at this event — the per-pair flag's only home in **either** dialect, REQ-ODM-029) | §3.2 |
 | `clara:Arm` | `MetaDataVersion` | `armNum`, `name`, `position` | arms that have no events of their own |
 | `clara:Form` | each `FormDef` in 1.3; the instrument's Form-typed `ItemGroupDef` in 2.0, which has no form element to hold it (REQ-ODM-015) | `isSurvey`, `branchingLogic`, `position` | GD-9, GD-13 |
@@ -306,7 +307,7 @@ Repeating instances in REDCap record data (`FormData/@FormRepeatKey`) are not re
 | Route | Contract |
 |---|---|
 | `GET /api/v1/projects/{id}/export/odm` | `is_admin`; streamed `application/xml; charset=utf-8`, `Content-Disposition: attachment; filename="<project-slug>_odm_<YYYY-MM-DD>.xml"` (the dictionary export's sanitizer, REQ-API-153); two query options — `odm_version=1.3\|2.0` (§2) and `odm_content=project_and_data\|project_only` (REQ-ODM-066) — each defaulting when omitted and answering 400 to any other value; the file is the project, at the caller's level (REQ-ODM-026) |
-| `POST /api/v1/projects/import/odm` | `is_admin`; body `application/xml` (the document itself, not base64 in JSON — an XML upload has no reason to be wrapped); query parameters `project_name`, `organization`, `pi_name`, `pi_email`, `participant_names`, `dm_name`, `dm_email`, `rek_number`, `rek_start_date`, `rek_end_date`, `start_date`, and `end_date` (each optional; supplied values override document metadata, including empty optional values), plus `dry_run=1`; answer 201 with the report on success, 200 for a dry run |
+| `POST /api/v1/projects/import/odm` | `is_admin`; body `application/xml` (the document itself, not base64 in JSON — an XML upload has no reason to be wrapped); query parameters `project_name`, `organization`, `pi_name`, `pi_email`, `participant_names`, `dm_name`, `dm_email`, `rek_number`, `rek_start_date`, `rek_end_date`, `start_date`, `end_date`, and `description` (each optional; supplied values override document metadata, including empty optional values), plus `dry_run=1`; answer 201 with the report on success, 200 for a dry run |
 
 Report shape (both calls' import answer; mirrors the instrument import's `importNote` list, REQ-ODM-060):
 

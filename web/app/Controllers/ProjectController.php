@@ -289,7 +289,7 @@ final class ProjectController extends ProjectPageController
         $fields = [
             'project_name', 'organization', 'pi_name', 'pi_email', 'dm_name', 'dm_email',
             'rek_number', 'rek_start_date', 'rek_end_date', 'start_date', 'end_date',
-            'participant_names',
+            'participant_names', 'description',
         ];
 
         $out = [];

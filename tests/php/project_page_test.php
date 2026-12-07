@@ -139,6 +139,21 @@ describe('project page (§6.1, REQ-UI-017)', function (): void {
         assert_contains('Ole Bull', $response->body());
         // dm_name and the empty dates are null in the response: no row, no empty label.
         assert_not_contains('Data manager', $response->body());
+        // No description, no paragraph for one (REQ-DB-059).
+        assert_not_contains('clara-project-description', $response->body());
+    });
+
+    it('shows the description under the heading, escaped, with its line breaks (REQ-DB-059)', function (): void {
+        sign_in();
+        queue_project_home(project_home_detail(['description' => "Population cohort.\nFollow-up <b>every</b> second year."]));
+
+        $body = router_for(http_request('GET', '/projects/3/overview', browser_headers()))->dispatch()->body();
+
+        assert_contains("<p class=\"mb-4 clara-project-description\">Population cohort.\nFollow-up &lt;b&gt;every&lt;/b&gt; second year.</p>", $body);
+        assert_not_contains('<b>every</b>', $body);
+        // It is the study's own words under the heading, not a row of the metadata table.
+        assert_true(strpos($body, 'clara-project-description') < strpos($body, 'clara-metadata'),
+            'the description precedes the metadata block');
     });
 
     it('names the project in the header breadcrumb, linking back to Overview (§2.4)', function (): void {

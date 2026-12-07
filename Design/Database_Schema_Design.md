@@ -32,7 +32,7 @@ This document contains the **normative** logical schema and DDL. MariaDB is the 
 | email | `TEXT` | `VARCHAR(254)` | RFC 5321 limit |
 | uuid | `TEXT` | `CHAR(36)` | tokens |
 | medium text | `TEXT` | `TEXT` | labels, notes, choices, expressions |
-| value text | `TEXT` | `LONGTEXT` | EAV values, translations |
+| value text | `TEXT` | `LONGTEXT` | EAV values, translations, project description |
 | date | `TEXT` | `DATE` | canonical `YYYY-MM-DD` |
 | timestamp | `TEXT` | `DATETIME` | UTC, `YYYY-MM-DD HH:MM:SS` |
 
@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS projects (            -- REQ-DB-006 (simplified, GD-1
     participant_names           VARCHAR(255) NOT NULL,   -- naming pattern (REQ-DB-007)
     record_naming               VARCHAR(16) NOT NULL DEFAULT 'manual',  -- auto | manual — record naming mode (REQ-DB-045)
     mode                        VARCHAR(16) NOT NULL DEFAULT 'development',  -- development | production | analysis (GD-20, REQ-DB-034); API allowlist
-    creation_time               DATETIME NOT NULL
+    creation_time               DATETIME NOT NULL,
+    description                 TEXT                     -- nullable; free multi-line text stored as given, LONGTEXT on MariaDB (REQ-DB-059, migration 0027)
 );
 
 CREATE TABLE IF NOT EXISTS users (               -- REQ-DB-008 (GD-18/GD-19)

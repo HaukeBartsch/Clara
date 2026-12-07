@@ -51,9 +51,10 @@ type Project struct {
 	StartDate        sql.NullString
 	EndDate          sql.NullString
 	ParticipantNames string
-	CreationTime     string // DATETIME UTC "YYYY-MM-DD HH:MM:SS"
-	Mode             string // development | production | analysis (GD-20, REQ-DB-034)
-	RecordNaming     string // auto | manual — record naming mode (REQ-DB-045)
+	CreationTime     string         // DATETIME UTC "YYYY-MM-DD HH:MM:SS"
+	Mode             string         // development | production | analysis (GD-20, REQ-DB-034)
+	RecordNaming     string         // auto | manual — record naming mode (REQ-DB-045)
+	Description      sql.NullString // free multi-line text, stored as given (REQ-DB-059)
 }
 
 // Users (REQ-DB-008, GD-18/GD-19).

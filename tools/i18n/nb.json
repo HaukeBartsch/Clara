@@ -596,6 +596,7 @@
     "admin.projects.field.rek_end_date": "REK-sluttdato",
     "admin.projects.field.start_date": "Startdato",
     "admin.projects.field.end_date": "Sluttdato",
+    "admin.projects.field.description": "Beskrivelse",
     "admin.audits.title": "Revisjoner",
     "admin.audits.type": "Logg",
     "admin.audits.type.events": "Hendelser",

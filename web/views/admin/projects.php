@@ -76,6 +76,10 @@ foreach ($projects as $project) {
                     </div>
                 <?php endif; ?>
             <?php endforeach; ?>
+            <div class="col-12">
+                <label class="form-label" for="project-description"><?= View::e($view->t('admin.projects.field.description')) ?></label>
+                <textarea class="form-control form-control-sm" id="project-description" name="description" rows="4"><?= $value('description') ?></textarea>
+            </div>
         </div>
         <?php // Not displayed (2026-10-13): derived from the project name on create, the stored one on edit. ?>
         <input type="hidden" id="project-participant_names" name="participant_names" value="<?= $value('participant_names') ?>">
@@ -115,6 +119,10 @@ foreach ($projects as $project) {
                         </div>
                     <?php endif; ?>
                 <?php endforeach; ?>
+                <div class="col-12">
+                    <label class="form-label" for="import-project-description"><?= View::e($view->t('admin.projects.field.description')) ?></label>
+                    <textarea class="form-control form-control-sm" id="import-project-description" name="description" rows="4"><?= $value('description') ?></textarea>
+                </div>
             </div>
             <input type="hidden" name="participant_names" value="<?= $value('participant_names') ?>">
             <div class="mt-3">

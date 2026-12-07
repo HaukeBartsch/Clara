@@ -393,6 +393,43 @@ describe('Control Panel — Projects (§5.2, REQ-UI-012)', function (): void {
         assert_contains('name="participant_names" value="E[0-9][0-9]"', $body);
     });
 
+    it('sends a multi-line description with LF line breaks, trimmed at both ends (REQ-DB-059)', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/projects', ['id' => 14, 'project_name' => 'DESCR'], 201);
+
+        m3_post('/admin', ['project_name' => 'DESCR', 'organization' => 'OUS', 'pi_name' => 'PI',
+            'pi_email' => 'pi@example.org', 'participant_names' => 'D[0-9]',
+            'description' => "\r\n  First line\r\n\r\n  Indented third\r\n"], 'create_project');
+
+        assert_same("First line\n\n  Indented third", api_request_body('/api/v1/projects')['description']);
+    });
+
+    it('clears an emptied description on edit (null)', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/projects/12', ['id' => 12]);
+
+        m3_post('/admin', ['id' => '12', 'project_name' => 'EMIT', 'organization' => 'OUS', 'pi_name' => 'PI',
+            'pi_email' => 'pi@example.org', 'participant_names' => 'E[0-9][0-9]', 'description' => "  \r\n "], 'update_project');
+
+        assert_same(null, api_request_body('/api/v1/projects/12')['description']);
+    });
+
+    it('pre-fills the stored description, escaped, in a text area on edit', function (): void {
+        sign_in(['is_admin' => 1]);
+        queue_shell();
+        api_route('/api/v1/projects/12', ['id' => 12, 'project_name' => 'EMIT', 'organization' => 'OUS',
+            'pi_name' => 'PI', 'pi_email' => 'pi@example.org', 'participant_names' => 'E[0-9][0-9]',
+            'description' => "Line one\n<script>x</script>"]);
+        api_route('/api/v1/projects', []);
+
+        $body = router_for(http_request('GET', '/admin', browser_headers(), [], ['section' => 'projects', 'edit' => '12']))->dispatch()->body();
+
+        assert_contains("<textarea class=\"form-control form-control-sm\" id=\"project-description\" name=\"description\" rows=\"4\">Line one\n&lt;script&gt;x&lt;/script&gt;</textarea>", $body);
+        assert_contains('<label class="form-label" for="project-description">Description</label>', $body);
+    });
+
     it('derives the pattern from the name when the form carries none (no JavaScript)', function (): void {
         sign_in(['is_admin' => 1]);
         queue_shell();

@@ -43,6 +43,7 @@ type projectObject struct {
 	ParticipantNames string  `json:"participant_names"`
 	RecordNaming     string  `json:"record_naming"` // auto | manual (REQ-DB-045)
 	CreationTime     string  `json:"creation_time"`
+	Description      *string `json:"description"` // free multi-line text, null = none (REQ-DB-059)
 }
 
 func newProjectObject(p *db.Project) projectObject {
@@ -54,7 +55,7 @@ func newProjectObject(p *db.Project) projectObject {
 		RekStartDate: NullStrPtr(p.RekStartDate), RekEndDate: NullStrPtr(p.RekEndDate),
 		StartDate: NullStrPtr(p.StartDate), EndDate: NullStrPtr(p.EndDate),
 		ParticipantNames: p.ParticipantNames, CreationTime: p.CreationTime,
-		RecordNaming: p.RecordNaming,
+		RecordNaming: p.RecordNaming, Description: NullStrPtr(p.Description),
 	}
 }
 
@@ -346,6 +347,7 @@ var projectAttrs = []string{
 	"project_name", "organization", "pi_name", "pi_email",
 	"dm_name", "dm_email", "rek_number", "rek_start_date", "rek_end_date",
 	"start_date", "end_date", "participant_names", "record_naming",
+	"description",
 }
 
 // projectRequest is the POST body; PUT reuses it with presence checked in
@@ -364,6 +366,7 @@ type projectRequest struct {
 	EndDate          *string `json:"end_date"`
 	ParticipantNames string  `json:"participant_names"`
 	RecordNaming     *string `json:"record_naming"` // auto | manual (REQ-DB-045)
+	Description      *string `json:"description"`   // optional, stored as given (REQ-DB-059)
 }
 
 // validRecordNaming accepts only the two naming modes (REQ-DB-045,
@@ -418,6 +421,9 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.Description != nil && *body.Description == "" {
+		body.Description = nil // an empty description is none: stored as NULL (REQ-DB-059)
+	}
 	recordNaming := db.RecordNamingManual // the default mode (REQ-DB-045)
 	if body.RecordNaming != nil {
 		if !validRecordNaming(*body.RecordNaming) {
@@ -445,6 +451,7 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 		StartDate: toNullStr(body.StartDate), EndDate: toNullStr(body.EndDate),
 		ParticipantNames: body.ParticipantNames,
 		RecordNaming:     recordNaming,
+		Description:      toNullStr(body.Description),
 	}
 	// Creation is single-arm (REQ-DB-011): arm 1 only, unnamed. The arm opens
 	// with its first event "baseline" (timepoint day 0) and the project opens
@@ -631,6 +638,14 @@ func (h *Handler) updateProject(w http.ResponseWriter, r *http.Request) {
 			*f.dst = v
 		}
 	}
+	// An empty description is none (REQ-DB-059): "" clears it like null, so a
+	// project without one always stores NULL rather than either of two forms.
+	if raw, present := supplied["description"]; present {
+		var v string
+		if json.Unmarshal(raw, &v) == nil && v == "" {
+			supplied["description"] = json.RawMessage("null")
+		}
+	}
 	// Nullable text/DATE fields: null clears, a string sets.
 	for _, f := range []struct {
 		key  string
@@ -641,6 +656,7 @@ func (h *Handler) updateProject(w http.ResponseWriter, r *http.Request) {
 		{"rek_number", &p.RekNumber, false},
 		{"rek_start_date", &p.RekStartDate, true}, {"rek_end_date", &p.RekEndDate, true},
 		{"start_date", &p.StartDate, true}, {"end_date", &p.EndDate, true},
+		{"description", &p.Description, false}, // multi-line text, stored as given (REQ-DB-059)
 	} {
 		raw, present := supplied[f.key]
 		if !present {

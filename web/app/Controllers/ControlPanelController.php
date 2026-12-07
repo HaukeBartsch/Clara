@@ -51,6 +51,7 @@ final class ControlPanelController extends Controller
     /** The optional project attributes (§5.2): empty on edit means "clear" (null). */
     private const PROJECT_OPTIONAL = [
         'dm_name', 'dm_email', 'rek_number', 'rek_start_date', 'rek_end_date', 'start_date', 'end_date',
+        'description',
     ];
 
     /** The required project attributes (§5.2, REQ-DB-006). */
@@ -984,6 +985,9 @@ final class ControlPanelController extends Controller
         foreach (array_merge(self::PROJECT_REQUIRED, self::PROJECT_OPTIONAL) as $attr) {
             $form[$attr] = trim($this->request->field($attr));
         }
+        // A text area submits its line breaks as CRLF (HTML form encoding); the description
+        // is stored with LF, the line break every other stored text uses (REQ-DB-059, §5.2).
+        $form['description'] = str_replace(["\r\n", "\r"], "\n", $form['description']);
         // The pattern is not shown on the form: admin.js derives it from the name, an edit
         // carries the stored one, and without JavaScript the same derivation happens here.
         if ($form['participant_names'] === '') {

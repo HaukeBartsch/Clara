@@ -39,7 +39,7 @@ final class Tools
     private const PROJECT_ATTRS = [
         'project_name', 'organization', 'pi_name', 'pi_email', 'dm_name', 'dm_email',
         'rek_number', 'rek_start_date', 'rek_end_date', 'start_date', 'end_date',
-        'participant_names', 'record_naming',
+        'participant_names', 'record_naming', 'description',
     ];
 
     public function __construct(
@@ -103,6 +103,7 @@ final class Tools
                 'end_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
                 'participant_names' => ['type' => 'string', 'description' => 'Record identifier pattern, e.g. "MOBA[0-9][0-9][0-9]"'],
                 'record_naming' => ['type' => 'string', 'enum' => ['auto', 'manual'], 'description' => 'How record ids are assigned; manual when omitted'],
+                'description' => ['type' => 'string', 'description' => 'Free-text description of the study; may span several lines'],
             ], 'write', ['project_name']),
             $this->def('create_records', 'Create or update records in bulk (REDCap import semantics): each object holds the record id field plus any field values. Up to 500 rows per call.', [
                 ...$project,

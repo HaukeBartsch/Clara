@@ -253,6 +253,50 @@ func TestContentProject(t *testing.T) {
 	}
 }
 
+// TestContentProjectDescription: the project description (REQ-DB-059) is
+// returned as stored, line breaks included, under project_description and the
+// classic project_notes key — and "" for both when the project has none
+// (API_Endpoints_Design.md §3.3). The CSV form quotes the multi-line value.
+func TestContentProjectDescription(t *testing.T) {
+	h, full, _ := testHandler(t)
+	ctx := context.Background()
+	call := url.Values{"token": {full}, "content": {"project"}, "format": {"json"}}
+
+	code, body := do(t, h, call)
+	mustStatus(t, code, http.StatusOK, body)
+	row := decodeJSON(t, body)[0]
+	if row["project_description"] != "" || row["project_notes"] != "" {
+		t.Errorf("no description: project_description = %q, project_notes = %q, want both empty",
+			row["project_description"], row["project_notes"])
+	}
+
+	projects, err := h.Store.ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("ListProjects = %v (%v), want the one seeded project", projects, err)
+	}
+	p := projects[0]
+	text := "Population cohort.\nFollow-up every second year."
+	p.Description = sql.NullString{String: text, Valid: true}
+	if err := h.Store.UpdateProject(ctx, &p); err != nil {
+		t.Fatalf("UpdateProject: %v", err)
+	}
+
+	code, body = do(t, h, call)
+	mustStatus(t, code, http.StatusOK, body)
+	row = decodeJSON(t, body)[0]
+	if row["project_description"] != text || row["project_notes"] != text {
+		t.Errorf("project_description = %q, project_notes = %q, want %q for both",
+			row["project_description"], row["project_notes"], text)
+	}
+
+	call.Set("format", "csv")
+	code, body = do(t, h, call)
+	mustStatus(t, code, http.StatusOK, body)
+	if !strings.Contains(body, `"`+text+`"`) {
+		t.Errorf("CSV does not carry the description as one quoted value:\n%s", body)
+	}
+}
+
 func TestContentEvent(t *testing.T) {
 	h, full, _ := testHandler(t)
 	code, body := do(t, h, url.Values{"token": {full}, "content": {"event"}, "format": {"json"}})
