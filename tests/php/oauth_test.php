@@ -548,3 +548,46 @@ describe('the provider buttons of the login page (§2.2)', function (): void {
         assert_contains('Sign in with Hospital 1 (idp2.example.org)', $body);
     });
 });
+
+describe('the local-account form beside provider buttons (§2.2)', function (): void {
+    it('keeps the form behind "Sign in with a local account" until asked for', function (): void {
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        $config = oauth_config(['OAUTH2_1_NAMES' => 'Hospital 1', 'LOCAL_LOGIN_NAMES' => 'Hospital 1, Local']);
+        Session::selectSourceName('Hospital 1');
+
+        $body = router_for(http_request('GET', '/login', browser_headers()), $config)->dispatch()->body();
+
+        assert_contains('<details class="clara-local-login">', $body);
+        assert_contains('Sign in with a local account</summary>', $body);
+        assert_contains('action="/login?action=credentials"', $body);
+    });
+
+    it('opens it again when a credential attempt comes back', function (): void {
+        $_SESSION = ['csrf_token' => str_repeat('c', 64)];
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        api_route('/auth/verify-password', ['error' => 'bad_password', 'message' => 'invalid email or password', 'status' => 401], 401);
+        api_route('/auth/login', ['error' => 'bad_password', 'message' => 'invalid email or password', 'status' => 401], 401);
+        $config = oauth_config(['OAUTH2_1_NAMES' => 'Hospital 1', 'LOCAL_LOGIN_NAMES' => 'Hospital 1, Local']);
+        Session::selectSourceName('Hospital 1');
+
+        $body = router_for(http_request(
+            'POST', '/login', browser_headers(),
+            ['csrf_token' => str_repeat('c', 64), 'email' => 'a@example.org', 'password' => 'wrong'],
+            ['action' => 'credentials']
+        ), $config)->dispatch()->body();
+
+        assert_contains('not recognised', $body);
+        assert_contains('<details class="clara-local-login" open>', $body);
+    });
+
+    it('shows the form as before when no provider is on offer', function (): void {
+        api_route('/api/v1/i18n/bundle', ['language' => 'en', 'strings' => []]);
+        $config = oauth_config(['OAUTH2_1_NAMES' => 'Hospital 1', 'LOCAL_LOGIN_NAMES' => 'Local']);
+        Session::selectSourceName('Local');
+
+        $body = router_for(http_request('GET', '/login', browser_headers()), $config)->dispatch()->body();
+
+        assert_contains('action="/login?action=credentials"', $body);
+        assert_not_contains('clara-local-login', $body);
+    });
+});

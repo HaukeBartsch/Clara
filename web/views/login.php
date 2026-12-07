@@ -87,7 +87,7 @@ use Clara\View;
                 <?= $view->csrfField() ?>
                 <input type="hidden" name="next" value="<?= View::e($next ?? '/') ?>">
                 <input type="hidden" name="provider" value="<?= View::e((string) $provider['index']) ?>">
-                <button class="btn btn-outline-primary d-flex align-items-center justify-content-center gap-2" type="submit">
+                <button class="btn btn-outline-primary w-100 d-flex align-items-center justify-content-center gap-2" type="submit">
                     <?php // A neutral padlock, drawn in currentColor so it follows the button in light and dark mode. ?>
                     <svg class="flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -104,6 +104,17 @@ use Clara\View;
 <?php endif; ?>
 
 <?php if (!empty($offersForm)): ?>
+    <?php
+    // Beside provider buttons the credential form serves only users with a local (or
+    // directory) account, so it waits behind "Sign in with a local account" — a <details>,
+    // which needs no script. It opens by itself when a credential attempt comes back (the
+    // username is filled in again), and is shown as before when it is the only way in.
+    $collapsible = !empty($providers);
+    ?>
+    <?php if ($collapsible): ?>
+    <details class="clara-local-login"<?= ($email ?? '') !== '' ? ' open' : '' ?>>
+        <summary class="text-center small link-primary mb-3"><?= View::e($view->t('login.local.toggle')) ?></summary>
+    <?php endif; ?>
     <form method="post" action="/login?action=credentials" autocomplete="on">
         <?= $view->csrfField() ?>
         <input type="hidden" name="next" value="<?= View::e($next ?? '/') ?>">
@@ -138,6 +149,9 @@ use Clara\View;
             <a class="small" href="/password-reset"><?= View::e($view->t('login.forgot')) ?></a>
         </p>
     </form>
+    <?php if ($collapsible): ?>
+    </details>
+    <?php endif; ?>
 <?php elseif (empty($providers) && !empty($chosen)): ?>
     <!-- Nothing configured can verify a password. Saying so beats a form whose answer is
          always "not recognised" (§2.2). -->

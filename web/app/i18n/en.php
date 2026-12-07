@@ -68,6 +68,7 @@ return [
     'login.password' => 'Password',
     'login.submit' => 'Sign in',
     'login.forgot' => 'Forgot password?',
+    'login.local.toggle' => 'Sign in with a local account',
     'login.failure.credentials' => 'That e-mail address or username and password combination is not recognised.',
     'login.failure.disabled' => 'This account is disabled — an administrator must enable it again before you can sign in.',
     'login.failure.expired' => 'This account’s validity period has ended — an administrator must extend it.',

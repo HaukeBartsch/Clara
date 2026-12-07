@@ -1319,3 +1319,8 @@ svg.counter {
   max-height: 16rem;
   overflow-y: auto;
 }
+
+/* Login page: the local-account form behind its toggle (§2.2). */
+.clara-local-login > summary {
+  cursor: pointer;
+}
