@@ -1150,6 +1150,17 @@ Entries MAY carry the `token` column and payload values — the trail is the sol
 
 `order=newest` serves the same entries in reverse chronological order (`created_at DESC, id DESC`) and the cursor pages backwards (`REQ-API-137`, DEV-API-23): each page's `next_cursor` continues from its last (oldest) row with a strictly-earlier condition. The filters apply within the page exactly as in `chrono`, so paging semantics are unchanged. This is the read direction the data entry form uses to derive current values — walking backwards it stops per field at the first entry seen (`User_Interface_Design.md` §8.3). Any other `order` value → 400 `invalid_request`.
 
+**Transfer runs** (REQ-API-193). When `field` names a `transfer` field, the page also reads the record's `transfer_executed` entries (the event-type list gains that code for this request only) and serves each one for that field as
+
+```json
+{ "created_at": "2026-12-07 10:31:02", "user_id": 3, "user_display_name": "User",
+  "action": "transfer", "instrument": "intake", "event": "baseline_arm_1", "instance": 1,
+  "fields": [ { "field": "xfer", "old": null, "new": null } ],
+  "transfer": { "target_project": "Followup", "target_record": "MOBA042", "created": true } }
+```
+
+`target_record` is empty for a `create_project` run. An entry written before its event was recorded has `instrument`/`event` empty; it passes the `event` and `instrument` filters rather than vanishing from the field's history. The per-arm read check applies to an entry whose event is known, as for data changes. A request without such a `field` filter never sees these entries, so the value walk above and every other reader of the history are unchanged; data-change entries never carry `transfer`.
+
 ### 4.17 Survey links (GD-9, REQ-API-082…085, REQ-API-145/146)
 
 All three endpoints address the one link of a **(record, instrument, event)** triple — named by the path plus `?event=` — and share its gate: data access ≥ `view_edit` **on that pair** (REQ-AUTH-069) plus record visibility (REQ-AUTH-045). The instrument MUST be survey-marked (`is_survey = 1`) and mapped to the event, otherwise 400 `invalid_request`.

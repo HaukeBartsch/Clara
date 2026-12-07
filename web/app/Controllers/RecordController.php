@@ -57,6 +57,8 @@ final class RecordController extends DataEntryController
         'record.history.title', 'record.history.when', 'record.history.who', 'record.history.change',
         'record.history.empty', 'record.history.more', 'record.history.action.create',
         'record.history.action.update', 'record.history.action.delete', 'record.history.nobody',
+        'record.history.action.transfer', 'record.history.transfer_record', 'record.history.transfer_project',
+        'record.history.transfer_created', 'record.history.transfer_updated',
         'record.hint.integer', 'record.hint.float', 'record.hint.min', 'record.hint.max',
         'record.hint.format', 'record.hint.pattern', 'record.hint.choice',
         'record.required_missing', 'record.save_anyway',
@@ -110,7 +112,7 @@ final class RecordController extends DataEntryController
                 if (!is_array($change) || ($field !== '' && $changed !== $field && !DataEntry::isChoiceColumnOf($changed, $field))) {
                     continue;
                 }
-                $entries[] = [
+                $row = [
                     'created_at' => (string) ($entry['created_at'] ?? ''),
                     'user' => is_string($entry['user_display_name'] ?? null) ? $entry['user_display_name'] : '',
                     'action' => (string) ($entry['action'] ?? ''),
@@ -120,6 +122,15 @@ final class RecordController extends DataEntryController
                     'old' => is_scalar($change['old'] ?? null) ? (string) $change['old'] : null,
                     'new' => is_scalar($change['new'] ?? null) ? (string) $change['new'] : null,
                 ];
+                // A transfer field's run names its target instead of a value (REQ-API-193).
+                if (is_array($entry['transfer'] ?? null)) {
+                    $row['transfer'] = [
+                        'target_project' => (string) ($entry['transfer']['target_project'] ?? ''),
+                        'target_record' => (string) ($entry['transfer']['target_record'] ?? ''),
+                        'created' => !empty($entry['transfer']['created']),
+                    ];
+                }
+                $entries[] = $row;
             }
         }
         $next = $page['next_cursor'] ?? null;
@@ -644,6 +655,17 @@ final class RecordController extends DataEntryController
                 }
             }
         }
+        // Before the first save there is no record to probe: a member who may edit the form
+        // sees each transfer button disabled, its tooltip saying to save first — the one
+        // disabled state REQ-UI-065 allows. Saving reloads the form and the probe decides.
+        $transferPending = [];
+        if ($canEdit && !$exists) {
+            foreach ($fields as $field) {
+                if (($field['field_type'] ?? '') === 'transfer') {
+                    $transferPending[(string) ($field['field_name'] ?? '')] = true;
+                }
+            }
+        }
 
         return $this->renderSection($detail, 'project/record', 'record.title', [
             'record' => $record,
@@ -683,6 +705,8 @@ final class RecordController extends DataEntryController
             'link' => $link,
             // Transfer fields whose button may render (REQ-UI-065); empty map = no buttons.
             'transferAccess' => $transferAccess,
+            // Transfer fields shown disabled because the record is not saved yet (REQ-UI-065).
+            'transferPending' => $transferPending,
             'groups' => $permissions->projectAdmin && $exists ? self::listOf($this->api->get($base . '/data-access-groups')) : null,
             'patterns' => $this->patternsFor($fields),
             'formats' => self::DEFAULT_FORMATS,

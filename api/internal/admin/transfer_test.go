@@ -914,3 +914,79 @@ func TestTransferCreateProjectStaysInsideItsTransaction(t *testing.T) {
 		t.Fatalf("cloned instrument-event mapping = %+v (%v), want the template's single pair", pairs, err)
 	}
 }
+
+// A transfer field's history is its runs (REQ-API-193): filtered to the field,
+// the record history serves each run — newest first under order=newest — with
+// its target, and nothing of it reaches any other reader of the history.
+func TestTransferRunsInFieldHistory(t *testing.T) {
+	e, f := newTransferFixture(t)
+	e.mustCreateTransferField(t, f, "xfer", xferConfig)
+	exec := f.execPath("R1") + "?event=baseline_arm_1&instrument=intake&field=xfer"
+	for i := 0; i < 2; i++ {
+		if rec := e.do("POST", exec, nil, f.mem); rec.Code != http.StatusOK {
+			t.Fatalf("execute %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	history := func(query string) []historyEntry {
+		t.Helper()
+		rec := e.do("GET", "/api/v1/projects/"+itoa(f.src)+"/records/R1/history"+query, nil, f.mem)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("history %s: %d %s", query, rec.Code, rec.Body.String())
+		}
+		var page struct {
+			Entries []historyEntry `json:"entries"`
+		}
+		e.decode(rec, &page)
+		return page.Entries
+	}
+
+	runs := history("?field=xfer&event=baseline_arm_1&order=newest")
+	if len(runs) != 2 {
+		t.Fatalf("transfer runs = %d, want 2: %+v", len(runs), runs)
+	}
+	newest, oldest := runs[0], runs[1]
+	if newest.Action != "transfer" || newest.Instrument != "intake" || newest.Event != "baseline_arm_1" ||
+		newest.UserID == nil || *newest.UserID != f.mem.ID || newest.Transfer == nil ||
+		newest.Transfer.TargetProject != "Target Study" || newest.Transfer.TargetRecord != "P-001" || newest.Transfer.Created {
+		t.Errorf("newest run = %+v %+v, want an update of Target Study/P-001 by the member", newest, newest.Transfer)
+	}
+	if oldest.Transfer == nil || !oldest.Transfer.Created {
+		t.Errorf("first run = %+v, want the creation", oldest.Transfer)
+	}
+	if len(newest.Fields) != 1 || newest.Fields[0].Field != "xfer" || newest.Fields[0].Old != nil || newest.Fields[0].New != nil {
+		t.Errorf("run fields = %+v, want the transfer field without values", newest.Fields)
+	}
+	if other := history("?field=xfer&event=other_arm_1"); len(other) != 0 {
+		t.Errorf("runs at another event = %d, want 0", len(other))
+	}
+
+	// No other reader meets a run: the unfiltered walk and another field's history.
+	for _, query := range []string{"", "?order=newest", "?field=age"} {
+		for _, entry := range history(query) {
+			if entry.Action == "transfer" || entry.Transfer != nil {
+				t.Errorf("history %q served a transfer run: %+v", query, entry)
+			}
+		}
+	}
+}
+
+// A run audited before its instrument and event were recorded stays in the
+// field's history whatever those filters say; another field's run never shows.
+func TestTransferRunEntryFilters(t *testing.T) {
+	readable := func(string) bool { return true }
+	legacy := `{"field":"xfer","target_project":"T","target_record":"R","created":true}`
+	if _, ok := transferRunEntry(legacy, "xfer", "intake", "baseline_arm_1", readable); !ok {
+		t.Error("legacy run without event was filtered out")
+	}
+	if _, ok := transferRunEntry(legacy, "other", "", "", readable); ok {
+		t.Error("run of another field was served")
+	}
+	current := `{"field":"xfer","instrument":"intake","event":"visit_arm_1","target_project":"T"}`
+	if _, ok := transferRunEntry(current, "xfer", "", "baseline_arm_1", readable); ok {
+		t.Error("run at another event passed the event filter")
+	}
+	if _, ok := transferRunEntry(current, "xfer", "", "", func(string) bool { return false }); ok {
+		t.Error("run at an unreadable arm was served")
+	}
+}

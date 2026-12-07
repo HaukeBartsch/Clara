@@ -23,7 +23,7 @@
  * Reads: $record, $exists, $recordUrl, $statusUrl, $arms, $armNum, $event, $instrument,
  * $items, $identifier, $prefill, $draft, $errors, $states, $state, $table, $countsFailed,
  * $repeats, $instance, $instanceList, $analysis, $canEdit, $deleteScopes, $isSurvey, $canLink,
- * $link, $transferAccess, $groups, $patterns, $formats, $clientContext.
+ * $link, $transferAccess, $transferPending, $groups, $patterns, $formats, $clientContext.
  */
 
 use Clara\DataEntry;

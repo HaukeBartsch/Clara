@@ -750,6 +750,28 @@ type historyEntry struct {
 	// (REQ-DB-048, REQ-API-156).
 	Instance int            `json:"instance"`
 	Fields   []historyField `json:"fields"`
+	// Transfer names what a run of a transfer field reached (REQ-API-193); nil
+	// on every data-change entry.
+	Transfer *historyTransfer `json:"transfer,omitempty"`
+}
+
+// historyTransfer is the target of one transfer run: never what it carried.
+type historyTransfer struct {
+	TargetProject string `json:"target_project"`
+	TargetRecord  string `json:"target_record"`
+	Created       bool   `json:"created"`
+}
+
+// transferRunDetails reads the transfer_executed payload (REQ-AUD-034) the
+// field history serves; Instrument and Event are empty on entries written
+// before they were recorded.
+type transferRunDetails struct {
+	Field         string `json:"field"`
+	Instrument    string `json:"instrument"`
+	Event         string `json:"event"`
+	TargetProject string `json:"target_project"`
+	TargetRecord  string `json:"target_record"`
+	Created       bool   `json:"created"`
 }
 
 // historyDetails is the data-change payload of record_created /
@@ -800,6 +822,32 @@ func asHistory(eventType string, raw []byte) (historyDetails, bool) {
 		return historyDetails{}, false
 	}
 	return d, true
+}
+
+// transferRunEntry serves one transfer_executed payload as a history entry of
+// the transfer field it ran (REQ-API-193), or false when it belongs to another
+// field or a filter excludes it. A run recorded without its instrument or
+// event passes those filters: it would otherwise vanish from the field's
+// history. Transfer runs are not instance-scoped — the button reads and writes
+// first instances — so they ignore the instance filter and read as instance 1.
+func transferRunEntry(raw, field, instrument, event string, readable func(event string) bool) (historyEntry, bool) {
+	var d transferRunDetails
+	if json.Unmarshal([]byte(raw), &d) != nil || d.Field == "" || d.Field != field {
+		return historyEntry{}, false
+	}
+	if instrument != "" && d.Instrument != "" && d.Instrument != instrument {
+		return historyEntry{}, false
+	}
+	if event != "" && d.Event != "" && d.Event != event {
+		return historyEntry{}, false
+	}
+	if d.Event != "" && !readable(d.Event) {
+		return historyEntry{}, false
+	}
+	return historyEntry{Action: "transfer", Instrument: d.Instrument, Event: d.Event, Instance: 1,
+		Fields:   []historyField{{Field: d.Field}},
+		Transfer: &historyTransfer{TargetProject: d.TargetProject, TargetRecord: d.TargetRecord, Created: d.Created},
+	}, true
 }
 
 // recordHistory returns the record's data-change history from the audit trail:
@@ -907,6 +955,10 @@ func (h *Handler) recordHistory(w http.ResponseWriter, r *http.Request) {
 	// A checkbox's history is that of its choice columns, which carry its values
 	// (REQ-DB-042): filtering by the checkbox matches every one of them.
 	fieldMatch := map[string]bool{fieldFilter: true}
+	// A transfer field's history is its runs (REQ-API-193): only a request
+	// filtered to one reads them, so no other reader of the history — the
+	// form's value walk above all — ever meets an entry that is no data change.
+	transferRuns := false
 	if fieldFilter != "" {
 		f, err := h.Store.GetFieldByName(ctx, projectID, fieldFilter)
 		if err != nil {
@@ -917,6 +969,7 @@ func (h *Handler) recordHistory(w http.ResponseWriter, r *http.Request) {
 			for _, sub := range checkboxSubs(*f) {
 				fieldMatch[sub] = true
 			}
+			transferRuns = f.FieldType == "transfer"
 		}
 	}
 
@@ -930,6 +983,10 @@ func (h *Handler) recordHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	args := []any{projectID, recordID,
 		audit.RecordCreated, audit.RecordUpdated, audit.RecordDeleted, audit.CalculatedRecomputed}
+	if transferRuns {
+		conds[2] = fmt.Sprintf("ae.event_type IN (%s, %s, %s, %s, %s)", "?", "?", "?", "?", "?")
+		args = append(args, audit.TransferExecuted)
+	}
 	dir := "ASC"
 	pageOp := ">"
 	if newest { // REQ-API-137 — the same walk from the newest change backwards
@@ -975,6 +1032,17 @@ func (h *Handler) recordHistory(w http.ResponseWriter, r *http.Request) {
 		lastID = id
 
 		if !details.Valid {
+			continue
+		}
+		if eventType == audit.TransferExecuted {
+			if e, ok := transferRunEntry(details.String, fieldFilter, instrumentFilter, eventFilter,
+				func(event string) bool {
+					armNum, known := armNumByEvent[event]
+					return !known || u.IsAdmin || lv.HasData(armNum, LvlReadOnly)
+				}); ok {
+				e.CreatedAt, e.UserID, e.UserDisplayName = lastCreated, Int64Ptr(userID), NullStrPtr(display)
+				entries = append(entries, e)
+			}
 			continue
 		}
 		d, ok := asHistory(eventType, []byte(details.String))

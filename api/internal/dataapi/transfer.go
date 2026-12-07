@@ -416,7 +416,8 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 		if err := h.AuditTx(ctx, tx, audit.Entry{
 			EventType: audit.TransferExecuted, Source: audit.SourceUI, UserID: actor.ID, Email: actor.Email,
 			ProjectID: srcProjectID, TargetRecord: recordID,
-			Details: transferExecutedDetails{Field: transferField.FieldName, TargetProject: projectName},
+			Details: transferExecutedDetails{Field: transferField.FieldName, Instrument: transferField.Instrument,
+				Event: event, TargetProject: projectName},
 		}); err != nil {
 			return nil, err
 		}
@@ -511,7 +512,8 @@ func (h *Handler) executeCreateProjectTransfer(ctx context.Context, actor *db.Us
 	if err := h.AuditTx(ctx, tx, audit.Entry{
 		EventType: audit.TransferExecuted, Source: audit.SourceUI, UserID: actor.ID, Email: actor.Email,
 		ProjectID: srcProjectID, TargetRecord: recordID,
-		Details: transferExecutedDetails{Field: transferField.FieldName, TargetProject: projectName, Created: true},
+		Details: transferExecutedDetails{Field: transferField.FieldName, Instrument: transferField.Instrument,
+			Event: event, TargetProject: projectName, Created: true},
 	}); err != nil {
 		return nil, err
 	}
@@ -881,8 +883,9 @@ func (h *Handler) executeRecordTransfer(ctx context.Context, actor *db.User, src
 		Email:        actor.Email,
 		ProjectID:    srcProjectID,
 		TargetRecord: recordID,
-		Details: transferExecutedDetails{Field: tf.FieldName, TargetProject: plan.project.ProjectName,
-			TargetRecord: name, Created: !existed, Copied: copied, SkippedEmpty: skippedEmpty},
+		Details: transferExecutedDetails{Field: tf.FieldName, Instrument: tf.Instrument, Event: event,
+			TargetProject: plan.project.ProjectName, TargetRecord: name, Created: !existed,
+			Copied: copied, SkippedEmpty: skippedEmpty},
 	}); err != nil {
 		return nil, err
 	}
@@ -895,9 +898,13 @@ func (h *Handler) executeRecordTransfer(ctx context.Context, actor *db.User, src
 }
 
 // transferExecutedDetails is the source project's transfer_executed payload
-// (REQ-AUD-034): what ran and where, never what it carried.
+// (REQ-AUD-034): what ran and where, never what it carried. Instrument and
+// Event name where the button was pressed, so the field's history can place
+// the run (REQ-API-193); entries written before 2026-12-07 lack both.
 type transferExecutedDetails struct {
 	Field         string   `json:"field"`
+	Instrument    string   `json:"instrument"`
+	Event         string   `json:"event"`
 	TargetProject string   `json:"target_project"`
 	TargetRecord  string   `json:"target_record"`
 	Created       bool     `json:"created"`

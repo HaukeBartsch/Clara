@@ -1010,6 +1010,22 @@ describe('record view (§8, REQ-UI-025…027)', function (): void {
         $bad = m5_get('/projects/3/records/8DISC001', ['field' => 'x;drop'], json_headers());
         assert_same(400, $bad->status());
     });
+
+    it('serves a transfer field\'s runs with their target, no value (REQ-UI-091, REQ-API-193)', function (): void {
+        sign_in();
+        $run = m5_entry('transfer', 'baseline_arm_1', ['xfer' => [null, null]]);
+        $run['transfer'] = ['target_project' => 'Followup <Study>', 'target_record' => '', 'created' => true];
+        m5_queue(history: m5_history([$run]));
+
+        $payload = json_decode(m5_get('/projects/3/records/8DISC001', ['field' => 'xfer', 'event' => 'baseline_arm_1'],
+            json_headers())->body(), true);
+
+        assert_same(1, count($payload['entries']));
+        assert_same(['created_at' => '2026-10-01 10:00:00', 'user' => 'Test <Member>', 'action' => 'transfer',
+            'event' => 'baseline_arm_1', 'instance' => 1, 'field' => 'xfer', 'old' => null, 'new' => null,
+            'transfer' => ['target_project' => 'Followup <Study>', 'target_record' => '', 'created' => true]],
+            $payload['entries'][0]);
+    });
 });
 
 /** The record-context block the branching evaluator reads (§8.4). */

@@ -51,11 +51,22 @@ function historyDialog() {
   return historyModal
 }
 
+// A transfer field's run (REQ-UI-091, REQ-API-193): the target it reached instead of a value —
+// a project and record for create_record, a project alone for create_project.
+const transferChange = (run) => el("td", { class: "clara-history-change" }, [
+  el("span", { class: "badge text-bg-light border me-1" }, t("record.history.action.transfer")),
+  el("span", null, run.target_record
+    ? t("record.history.transfer_record", { project: run.target_project, record: run.target_record })
+    : t("record.history.transfer_project", { project: run.target_project })),
+  el("span", { class: "text-body-secondary ms-1" },
+    "(" + t(run.created ? "record.history.transfer_created" : "record.history.transfer_updated") + ")"),
+])
+
 const historyRow = (entry, field) => {
   // Values are written as text, never as markup (REQ-UI-004); a deletion shows the deleted
   // value on the old side (REQ-AUD-009). A checkbox's history is that of its boxes, so each
   // change names the box it belongs to (REQ-DB-042).
-  const change = el("td", { class: "clara-history-change" }, [
+  const change = entry.transfer ? transferChange(entry.transfer) : el("td", { class: "clara-history-change" }, [
     el("span", { class: "badge text-bg-light border me-1" }, t("record.history.action." + entry.action)),
     entry.field && entry.field !== field ? el("code", { class: "small me-1" }, entry.field) : null,
     el("span", { class: "text-body-secondary" }, entry.old ?? "—"),

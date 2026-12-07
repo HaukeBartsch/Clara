@@ -167,7 +167,25 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
         <?php if (!empty($transferAccess[$name])): ?>
             <div class="mb-3 clara-field clara-transfer">
                 <div class="form-label mb-1"><?= View::lines($label !== '' ? $label : $name) ?></div>
-                <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"><?= View::e($view->t('record.transfer.button')) ?></button>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"><?= View::e($view->t('record.transfer.button')) ?></button>
+                    <?php if ($exists): ?>
+                        <!-- The button's runs (REQ-UI-091, REQ-API-193): when, who, and which target. -->
+                        <button class="btn btn-sm btn-outline-secondary py-0" type="button" data-clara-history="<?= View::e($name) ?>"
+                                aria-label="<?= View::e($view->t('record.history.for', ['field' => $name])) ?>"
+                                title="<?= View::e($view->t('record.history.title')) ?>">⟲</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php elseif (!empty($transferPending[$name])): ?>
+            <?php /* A record not saved yet has nothing to probe (REQ-UI-065): the button shows
+                   disabled. A disabled button gets no pointer events, so the tooltip sits on a
+                   focusable wrapper. No form attribute — there is nothing to submit. */ ?>
+            <div class="mb-3 clara-field clara-transfer">
+                <div class="form-label mb-1"><?= View::lines($label !== '' ? $label : $name) ?></div>
+                <span class="d-inline-block" tabindex="0" title="<?= View::e($view->t('record.transfer.unsaved')) ?>">
+                    <button class="btn btn-sm btn-primary" type="button" disabled aria-disabled="true"><?= View::e($view->t('record.transfer.button')) ?></button>
+                </span>
             </div>
         <?php endif; ?>
         <?php continue; ?>

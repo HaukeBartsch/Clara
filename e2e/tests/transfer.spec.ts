@@ -114,12 +114,15 @@ test.describe("transfer fields (REQ-UI-065, REQ-API-165)", () => {
     }, "xfer_ghost")
     await expect(danger(page)).toContainText(`no project named 'Ghost Study 42'`)
 
-    // --- data entry: no button before the record exists, one after (§8.3) ---
+    // --- data entry: a disabled button before the record exists, a live one after (REQ-UI-065) ---
     await page.goto(`/projects/${srcId}/record-status`)
     await page.fill("#new-record-id", "SR001")
     await page.getByRole("button", { name: "Create" }).click()
     await expect(page).toHaveURL(/\/records\/SR001/)
-    await expect(page.locator(".clara-transfer")).toHaveCount(0)
+    const pending = page.locator(".clara-transfer button", { hasText: "Transfer" })
+    await expect(pending).toBeDisabled()
+    await expect(page.locator(".clara-transfer [title]")).toHaveAttribute("title", "Save the record first to enable the transfer.")
+    await expect(page.locator('form[id^="clara-transfer-"]')).toHaveCount(0)
 
     const form = page.locator("form[data-clara-record-form]")
     await page.fill("#f-age", "42")
@@ -134,6 +137,15 @@ test.describe("transfer fields (REQ-UI-065, REQ-API-165)", () => {
     await expect(page.locator("#clara-confirm")).toBeVisible()
     await page.locator("[data-clara-confirm-ok]").click()
     await expect(success(page)).toContainText(`copied to record SR001 in project ${tgtName}`)
+
+    // The button's history lists the run: its target, created (REQ-UI-091, REQ-API-193).
+    await page.locator('.clara-transfer [data-clara-history="xfer"]').click()
+    const runs = page.locator("#clara-history tbody tr")
+    await expect(runs).toHaveCount(1)
+    await expect(runs.first()).toContainText(`Transfer${tgtName} / SR001`)
+    await expect(runs.first()).toContainText("(created)")
+    await page.locator("#clara-history .btn-close").click()
+    await expect(page.locator("#clara-history")).toBeHidden()
 
     // The target holds the values, read through its own form.
     await page.goto(`/projects/${tgtId}/records/SR001`)
