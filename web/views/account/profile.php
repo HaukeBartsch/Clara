@@ -32,7 +32,7 @@ use Clara\View;
         <?= $view->csrfField() ?>
         <input type="hidden" name="next" value="/account">
         <label class="form-label mb-0 clara-account-label" for="clara-language"><?= View::e($view->t('language.label')) ?></label>
-        <select class="form-select form-select-sm w-auto" id="clara-language" name="language">
+        <select class="form-select form-select-sm clara-account-select" id="clara-language" name="language">
             <?php foreach ($view->languages() as $language): ?>
                 <option value="<?= View::e($language['code']) ?>"<?= $language['code'] === $view->currentLanguage() ? ' selected' : '' ?>>
                     <?= View::e($language['display_name']) ?>
@@ -46,7 +46,7 @@ use Clara\View;
         <?= $view->csrfField() ?>
         <input type="hidden" name="next" value="/account">
         <label class="form-label mb-0 clara-account-label" for="clara-theme"><?= View::e($view->t('theme.label')) ?></label>
-        <select class="form-select form-select-sm w-auto" id="clara-theme" name="theme">
+        <select class="form-select form-select-sm clara-account-select" id="clara-theme" name="theme">
             <option value="default"<?= $view->selectedTheme() === null ? ' selected' : '' ?>>
                 <?= View::e($view->t('theme.default')) ?>
             </option>
@@ -76,7 +76,7 @@ use Clara\View;
         <form method="post" action="/account?action=set_region" class="d-flex flex-wrap align-items-center gap-2">
             <?= $view->csrfField() ?>
             <label class="form-label mb-0 clara-account-label" for="clara-region"><?= View::e($view->t('account.region.label')) ?></label>
-            <select class="form-select form-select-sm w-auto mw-100" id="clara-region" name="region" aria-describedby="clara-region-help">
+            <select class="form-select form-select-sm clara-account-select" id="clara-region" name="region" aria-describedby="clara-region-help">
                 <option value=""<?= $own === '' ? ' selected' : '' ?>><?= View::e($automaticText) ?></option>
                 <?php foreach ($regionOptions as $code => $text): ?>
                     <option value="<?= View::e($code) ?>"<?= $own === $code ? ' selected' : '' ?>><?= View::e($text) ?></option>

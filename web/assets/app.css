@@ -95,9 +95,17 @@
   white-space: nowrap;
 }
 
-/* The Profile section's selector labels line up (§2.8). */
+/* The Profile section's selectors line up (§2.8): every label and every select share one
+ * width, so the selects start and the Save buttons sit in one column. The region select's
+ * "Automatic — …" text is the longest, so the shared width is sized for it; on a phone the
+ * row wraps and the select takes the full width instead. */
 .clara-account-label {
-  min-width: 6rem;
+  flex: 0 0 9rem;
+}
+
+.clara-account-select {
+  width: 24rem;
+  max-width: 100%;
 }
 
 .clara-brand {
