@@ -165,7 +165,7 @@ The rate-limit **thresholds are not environment variables**: `rate_limit_enabled
 
 | Variable | Component | Type | Default | Required | Description |
 |---|---|---|---|---|---|
-| `UI_THEME` | web | one of `bootstrap`, `darkly`, `yeti` | `bootstrap` | — | installation-wide default Bootstrap theme (GD-26, REQ-CFG-031, REQ-TECH-027): the stylesheet rendered for every user without a personal override (`users.ui_theme`, REQ-DB-008); an unknown value refuses startup (§4.1); the web layer resolves the effective theme at render time and links exactly one same-origin stylesheet (REQ-UI-040) |
+| `UI_THEME` | web | one of `bootstrap`, `darkly`, `yeti`, `slate`, `united`, `materia` | `bootstrap` | — | installation-wide default Bootstrap theme (GD-26, REQ-CFG-031, REQ-TECH-027): the stylesheet rendered for every user without a personal override (`users.ui_theme`, REQ-DB-008); an unknown value refuses startup (§4.1); the web layer resolves the effective theme at render time and links exactly one same-origin stylesheet (REQ-UI-040) |
 
 ### 3.13 Monitoring (web)
 
@@ -209,7 +209,7 @@ Per client `N` (1…3); a client exists when its `ID` is set.
 | `APP_TIMEZONE` is a resolvable IANA timezone name (default `UTC`) | required | required (REQ-CFG-026) |
 | `AUTH_REQUIRE_2FA` ∈ {`0`,`1`} (default `0`); `TFA_EMAIL_CODE_TTL` integer > 0; `SMTP_SECURITY` ∈ {`starttls`,`tls`,`none`} | required | required (GD-21, REQ-CFG-027/028/029) |
 | when `SMTP_HOST` is set: `OTP_MAIL_FROM` set and parseable (email method active; unset SMTP → method unavailable, no startup failure) | required | required (REQ-CFG-028) |
-| `UI_THEME` ∈ {`bootstrap`, `darkly`, `yeti`} (default `bootstrap`) | required | required (GD-26, REQ-CFG-031) |
+| `UI_THEME` ∈ {`bootstrap`, `darkly`, `yeti`, `slate`, `united`, `materia`} (default `bootstrap`) | required | required (GD-26, REQ-CFG-031) |
 | `MONITORING_PERIOD_MINUTES` is an integer ≥ 1 and ≤ 1440 (default `10`) | required | required (REQ-CFG-034) |
 | `OAUTH2_N_ROLES_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-037) |
 | **api**: `OAUTH2_N_ADMIN_ATTR` and `OAUTH2_N_ADMIN_VALUE` are both set or both empty; `OAUTH2_N_ADMIN_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-045) |
@@ -337,7 +337,8 @@ AUTH_INACTIVITY_LIMIT_DAYS=180
 AUTH_PASSWORD_TOKEN_TTL_DAYS=7
 APP_TIMEZONE=UTC
 
-# appearance (web) — installation default theme: bootstrap | darkly | yeti (GD-26);
+# appearance (web) — installation default theme: bootstrap | darkly | yeti |
+# slate | united | materia (GD-26);
 # users may override it personally; an unknown value refuses startup
 UI_THEME=bootstrap
 

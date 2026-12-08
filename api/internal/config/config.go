@@ -310,7 +310,7 @@ func validClientURI(raw string, production bool) bool {
 // serves exactly one of these per page; a personal override on the user row
 // must name one of them or be NULL (REQ-API-122). Growing the set means
 // vendoring a theme file and appending here — no schema change.
-var UIThemes = []string{"bootstrap", "darkly", "yeti"}
+var UIThemes = []string{"bootstrap", "darkly", "yeti", "slate", "united", "materia"}
 
 // ValidUITheme reports whether id names an installed theme.
 func ValidUITheme(id string) bool {
@@ -796,7 +796,7 @@ func Load() (*Config, error) {
 	// default so the web layer can trust the value (GD-26, REQ-CFG-031).
 	cfg.UITheme = getOr(get, "UI_THEME", "bootstrap")
 	if !ValidUITheme(cfg.UITheme) {
-		fail("UI_THEME: %q (want bootstrap, darkly or yeti)", cfg.UITheme)
+		fail("UI_THEME: %q (want one of %s)", cfg.UITheme, strings.Join(UIThemes, ", "))
 	}
 
 	// §3.14 registered sign-in clients 1–3 (REQ-CFG-038, Sequence K). A client is

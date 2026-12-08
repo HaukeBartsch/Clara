@@ -92,7 +92,7 @@ func TestLoadUITheme(t *testing.T) {
 	t.Setenv("ADMIN_BOOTSTRAP_EMAIL", "admin@example.org")
 	t.Setenv("ADMIN_BOOTSTRAP_PASSWORD", "secret")
 
-	for _, want := range []string{"bootstrap", "darkly", "yeti"} {
+	for _, want := range []string{"bootstrap", "darkly", "yeti", "slate", "united", "materia"} {
 		t.Setenv("UI_THEME", want)
 		cfg, err := Load()
 		if err != nil {

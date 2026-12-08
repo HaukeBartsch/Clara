@@ -132,6 +132,13 @@
   font-weight: 600;
 }
 
+/* A dark theme's primary can be a grey (Slate's is #3a3f44), so its text-emphasis
+ * variant is a mid grey that falls below 4.5:1 on the pill gradient Slate paints
+ * over the active item. The theme's emphasis color is the light end of its palette. */
+[data-bs-theme=dark] .clara-nav .nav-link.active {
+  color: var(--bs-emphasis-color);
+}
+
 .clara-nav-heading {
   font-size: 0.75rem;
   text-transform: uppercase;

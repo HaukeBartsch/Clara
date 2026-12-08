@@ -343,6 +343,19 @@ describe('configuration validation (REQ-CFG-005)', function (): void {
         assert_contains('UI_THEME', $message);
     });
 
+    it('vendors, labels and schemes every theme it accepts (REQ-TECH-027, REQ-UI-040)', function (): void {
+        $en = require CLARA_WEB_ROOT . '/app/i18n/en.php';
+        assert_same(Config::THEME_INSTALL_ORDER, Config::installedThemes());
+        foreach (Config::THEME_INSTALL_ORDER as $theme) {
+            assert_same($theme, Config::fromValues(['INTERNAL_SERVICE_TOKEN' => 'x', 'UI_THEME' => $theme])->uiTheme);
+            assert_true(in_array(Config::THEME_COLOR_SCHEMES[$theme] ?? null, ['light', 'dark'], true), "$theme has no color scheme");
+            assert_true(isset($en["theme.$theme"]), "$theme has no English label");
+            // Offline rendering: the remote font @import is stripped at derivation (ASM-TECH-2).
+            $css = (string) file_get_contents(CLARA_WEB_ROOT . Config::themeHref($theme));
+            assert_not_contains('@import url(http', $css);
+        }
+    });
+
     it('rejects a session lifetime below a minute', function (): void {
         $message = assert_throws(ConfigError::class, static function (): void {
             Config::fromValues(['INTERNAL_SERVICE_TOKEN' => 'x', 'SESSION_LIFETIME' => '5']);

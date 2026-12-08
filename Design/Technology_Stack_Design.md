@@ -23,7 +23,7 @@ Fixes the concrete versions, the production dependency set, and the repository l
 | SQLite | ≥ 3.45 (OS/toolchain-provided) | development and tests (REQ-TECH-005) |
 | MariaDB | 11.x LTS (≥ 11.4) | production (REQ-TECH-005) |
 | Bootstrap | 5.3.x | vendored under `web/assets/vendor/bootstrap/` (CSS + bundle JS only); no CDN (ASM-TECH-2) |
-| Bootstrap themes | Bootswatch 5.3-compatible (`darkly`, `yeti`) | full-replacement stylesheets vendored under `web/assets/vendor/bootstrap/themes/<name>/bootstrap.min.css`, derived from the copies in `assets/` (`darkly_theme_bootstrap.min.css`, `yeti_theme_bootstrap.min.css`); remote references inside a theme (e.g. the Google Fonts `@import`) are stripped at derivation — themes render offline; selection per REQ-TECH-027/GD-26 (`UI_THEME` default, REQ-CFG-031; per-user override, REQ-UI-040/041) |
+| Bootstrap themes | Bootswatch 5.3-compatible (`darkly`, `yeti`, `slate`, `united`, `materia`; Bootswatch 5.3.8) | full-replacement stylesheets vendored under `web/assets/vendor/bootstrap/themes/<name>/bootstrap.min.css`, derived from the copies in `assets/` (`<name>_theme_bootstrap.min.css`); remote references inside a theme (e.g. the Google Fonts `@import`) are stripped at derivation — themes render offline; selection per REQ-TECH-027/GD-26 (`UI_THEME` default, REQ-CFG-031; per-user override, REQ-UI-040/041) |
 | JavaScript | vanilla ES2020 | no framework, no build step (REQ-TECH-001) |
 | Web server | nginx + PHP-FPM (reference); Apache httpd 2.4 + PHP-FPM (approved alternative) | reverse proxy and TLS termination point — one of the two per host, never both in front of the same application (REQ-TECH-015, ASM-TECH-1). Reference configurations: `deploy/nginx/clara.conf`, `deploy/apache2/clara.conf` |
 | Node.js | 20 LTS (≥ 20.x) | **development and CI only** — runtime for the Playwright browser tests (§6, REQ-TECH-028); never a production dependency, nothing from it is served. Playwright ≥ 1.62 requires Node ≥ 20 |
@@ -100,7 +100,7 @@ redcap-replacement/
 │       ├── models/                 # in-browser assistant model files, downloaded by tools/fetch_assistant_model.sh; git-ignored (AI_Assistant_Design.md)
 │       └── vendor/                 # vendored frontend libraries, never loaded from a CDN; versions in vendor/README.md
 │           ├── bootstrap/          # Bootstrap 5.3.x
-│           │   └── themes/         # darkly/, yeti/ — full-replacement bootstrap.min.css per theme, remote @imports stripped (GD-26, REQ-TECH-027)
+│           │   └── themes/         # darkly/, yeti/, slate/, united/, materia/ — full-replacement bootstrap.min.css per theme, remote @imports stripped (GD-26, REQ-TECH-027)
 │           ├── tabulator/          # table rendering (AGENTS.md)
 │           ├── fonts/              # Geist (interface font), Geist Mono and League Gothic
 │           ├── swagger-ui/         # Control Panel API documentation section (REQ-UI-057)

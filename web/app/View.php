@@ -204,6 +204,9 @@ final class View
             'bootstrap' => $this->t('theme.bootstrap'),
             'darkly' => $this->t('theme.darkly'),
             'yeti' => $this->t('theme.yeti'),
+            'slate' => $this->t('theme.slate'),
+            'united' => $this->t('theme.united'),
+            'materia' => $this->t('theme.materia'),
         ];
 
         $themes = [];

@@ -2204,8 +2204,8 @@
         "tags": ["Admin: i18n"],
         "operationId": "putMyUiTheme",
         "summary": "Set my UI theme (GD-26, REQ-API-122)",
-        "description": "Any authenticated user acting on themselves. The value MUST name an installed theme (`bootstrap` | `darkly` | `yeti`, REQ-TECH-027), or `null` to clear the personal override and follow the installation default `UI_THEME` (REQ-CFG-031); an unknown identifier → 400. The API stores the value and never serves CSS.",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["theme"], "properties": { "theme": { "type": ["string", "null"], "enum": ["bootstrap", "darkly", "yeti", null] } } }, "example": { "theme": "darkly" } } } },
+        "description": "Any authenticated user acting on themselves. The value MUST name an installed theme (`bootstrap` | `darkly` | `yeti` | `slate` | `united` | `materia`, REQ-TECH-027), or `null` to clear the personal override and follow the installation default `UI_THEME` (REQ-CFG-031); an unknown identifier → 400. The API stores the value and never serves CSS.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["theme"], "properties": { "theme": { "type": ["string", "null"], "enum": ["bootstrap", "darkly", "yeti", "slate", "united", "materia", null] } } }, "example": { "theme": "darkly" } } } },
         "responses": {
           "200": { "description": "The user object.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" }

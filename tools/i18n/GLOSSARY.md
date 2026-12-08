@@ -5,7 +5,7 @@ Rules for every batch:
 - Output strict JSON objects with exactly the input keys, same order. No comments, no trailing commas.
 - `{placeholder}` tokens are copied verbatim (`{count}`, `{mode}`, `{key}`, …). Never translate or rename them.
 - Keep `…` (U+2026) where English uses it; keep leading/trailing spaces and colons as in English.
-- Never translated: CLARA, REDCap, FIONA, Tabulator, Bootstrap, Darkly, Yeti, LDAP, OAuth2, OIDC, API, JSON, CSV, SQL, SQLite, MariaDB, TOTP, CSRF, IP, URL, ID.
+- Never translated: CLARA, REDCap, FIONA, Tabulator, Bootstrap, Darkly, Yeti, Slate, United, Materia, LDAP, OAuth2, OIDC, API, JSON, CSV, SQL, SQLite, MariaDB, TOTP, CSRF, IP, URL, ID.
 - `app.name` (CLARA) stays `CLARA`. Mode names `development`/`analysis`/`production` are language-independent tokens — never translated; sentences around them must read naturally with an English token inside.
 
 Core terminology (bokmål / nynorsk) — use consistently:

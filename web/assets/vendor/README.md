@@ -29,15 +29,29 @@ non-minified variants are deliberately not taken — one stylesheet per page
 (`REQ-UI-040`) and one minified script. The archive carries macOS AppleDouble
 entries (`__MACOSX/`, `._*`); they are excluded, and `.gitignore` ignores them.
 
-## Themes — Bootswatch `darkly`, `yeti`
+## Themes — Bootswatch 5.3.8 `darkly`, `yeti`, `slate`, `united`, `materia`
 
 | | |
 |---|---|
-| Source | `assets/darkly_theme_bootstrap.min.css`, `assets/yeti_theme_bootstrap.min.css` |
+| Source | `assets/<name>_theme_bootstrap.min.css` — upstream `bootswatch@5.3.8` `dist/<name>/bootstrap.min.css` (MIT) |
 | Files written | `themes/<name>/bootstrap.min.css` (full replacements, never layered) |
+| SHA-256 (sources in `assets/`) | darkly `a8ad973473c2d1dd38be99901c46f4e7474311eaf3d6d3ed104662c331fd3c50`, yeti `a4c1356b1d98cfec0ad838dfbd919482ceb1e6ff4e3ae317e0c77d5f3071b7f1`, slate `3b948e51bdceaaaa394ecdb4e0eb878dd8c8b81891aefcb1562b51f657a32349`, united `ca105a77d0540ebc096959180b383a2c78da6c2a0bd0c18b44930d7731e21627`, materia `9aef7cbf97dc72c24d2144cf953afbbb102d328c98a68a0a62b8de89e1d94498` |
+
+The `slate`, `united` and `materia` sources were fetched once from jsDelivr (the
+`darkly` copy already in `assets/` is byte-identical to the same release there):
 
 ```sh
-for t in darkly yeti; do
+for t in slate united materia; do
+  curl -sf "https://cdn.jsdelivr.net/npm/bootswatch@5.3.8/dist/${t}/bootstrap.min.css" \
+    -o "assets/${t}_theme_bootstrap.min.css"
+done
+```
+
+Derive the vendored copies:
+
+```sh
+for t in darkly yeti slate united materia; do
+  mkdir -p "web/assets/vendor/bootstrap/themes/${t}"
   sed -E 's~@import url\(["'"'"']?https?://[^)]*\)\s*;?~~g' \
     "assets/${t}_theme_bootstrap.min.css" \
     > "web/assets/vendor/bootstrap/themes/${t}/bootstrap.min.css"
@@ -46,11 +60,14 @@ done
 
 Each theme is a full replacement for `bootstrap.min.css` (`REQ-TECH-027`), so a
 page links exactly one stylesheet — the standard file or one theme file, chosen
-server-side (`REQ-UI-040`).
+server-side (`REQ-UI-040`). Darkly and Slate are dark themes: `Config::THEME_COLOR_SCHEMES`
+(`web/app/Config.php`) declares `data-bs-theme="dark"` on `<html>` for them, because
+Bootswatch keeps a dark theme's component palette behind that selector.
 
-**The Google Fonts `@import` each Bootswatch theme starts with is stripped at
+**The Google Fonts `@import` a Bootswatch theme starts with is stripped at
 derivation**, which the same requirement mandates: a theme must render completely
-offline. The font the themes wanted (Lato for Darkly, Open Sans for Yeti) is not
+offline. The font the themes wanted (Lato for Darkly, Open Sans for Yeti, Ubuntu for
+United, Roboto for Materia; Slate imports none) is not
 substituted per theme — `web/assets/app.css` sets Geist as the body font for every
 theme (`AGENTS.md` "the web interface font is Geist"), so markup and typography
 stay identical across themes.

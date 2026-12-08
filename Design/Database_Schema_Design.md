@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS users (               -- REQ-DB-008 (GD-18/GD-19)
     last_login_at DATETIME,                      -- nullable; UTC; set on every successful login; GD-19
     is_admin      INTEGER NOT NULL DEFAULT 0,    -- GD-4
     ui_language   VARCHAR(8)  NOT NULL DEFAULT 'en',  -- GD-12
-    ui_theme      VARCHAR(16),                       -- nullable; installed theme id (bootstrap|darkly|yeti); NULL = follow installation default UI_THEME (GD-26, REQ-DB-008)
+    ui_theme      VARCHAR(16),                       -- nullable; installed theme id (bootstrap|darkly|yeti|slate|united|materia); NULL = follow installation default UI_THEME (GD-26, REQ-DB-008)
     session_epoch INTEGER NOT NULL DEFAULT 0,    -- raised to end every PHP session of the account: password writes, disables, 2FA reset, replay (REQ-AUTH-074, migration 0012)
     preferred_region        VARCHAR(16),         -- nullable; the user's own choice, a projects.organization code; NULL = automatic (REQ-DB-052, migration 0020)
     automatic_region        VARCHAR(16),         -- nullable; set from provider roles at sign-in or as the assignment placeholder; NULL = none

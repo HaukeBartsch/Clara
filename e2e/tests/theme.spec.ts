@@ -100,4 +100,28 @@ test.describe("theme selector (REQ-UI-040)", () => {
       expect(contrastRatio(colors.color, colors.bg), `theme ${value} hover: ${colors.color} on ${colors.bg}`).toBeGreaterThanOrEqual(4.5)
     }
   })
+
+  // Slate paints a gradient over the active item and its primary is a grey, so the
+  // primary text-emphasis color fell to ~3.4:1. A gradient covers background-color, so
+  // every opaque stop is measured and the worst one counts.
+  test("the active sidebar link stays legible in every installed theme", async ({ page }) => {
+    await signInAsAdmin(page)
+    await page.goto("/admin")
+    await expect(page.locator("#clara-nav .nav-link.active")).toBeVisible()
+
+    for (const value of await themeOptions(page)) {
+      await selectTheme(page, value)
+      const active = page.locator("#clara-nav .nav-link.active")
+      const colors = await active.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { color: style.color, bg: style.backgroundColor, image: style.backgroundImage }
+      })
+      const opaque = (c: string): boolean => !c.startsWith("rgba") || c.endsWith(", 1)")
+      const stops = (colors.image.match(/rgba?\([^)]*\)/g) ?? []).filter(opaque)
+      const backgrounds = stops.length > 0 ? stops : [colors.bg]
+      for (const bg of backgrounds) {
+        expect(contrastRatio(colors.color, bg), `theme ${value} active: ${colors.color} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
 })

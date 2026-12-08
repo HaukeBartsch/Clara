@@ -22,7 +22,7 @@ namespace Clara;
 final class Config
 {
     /** Installed theme identifiers (REQ-TECH-027) — mirrors config.UIThemes in Go. */
-    public const THEME_INSTALL_ORDER = ['bootstrap', 'darkly', 'yeti'];
+    public const THEME_INSTALL_ORDER = ['bootstrap', 'darkly', 'yeti', 'slate', 'united', 'materia'];
 
     /**
      * Color scheme each installed theme compiles for (REQ-UI-040). A dark Bootswatch
@@ -30,7 +30,14 @@ final class Config
      * under [data-bs-theme=dark] selectors while its :root keeps the light values, so the
      * <html> element must declare the scheme or those variables never flip.
      */
-    public const THEME_COLOR_SCHEMES = ['bootstrap' => 'light', 'darkly' => 'dark', 'yeti' => 'light'];
+    public const THEME_COLOR_SCHEMES = [
+        'bootstrap' => 'light',
+        'darkly' => 'dark',
+        'yeti' => 'light',
+        'slate' => 'dark',
+        'united' => 'light',
+        'materia' => 'light',
+    ];
 
     /** How many indexed OAuth2 providers / LDAP servers the variable set allows (`OAUTH2_1…3`). */
     private const SOURCE_INDEX_MAX = 3;

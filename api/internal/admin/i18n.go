@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"csms/api/internal/audit"
@@ -136,7 +137,7 @@ func (h *Handler) putMyUITheme(w http.ResponseWriter, r *http.Request) {
 	if string(raw) != "null" {
 		var id string
 		if json.Unmarshal(raw, &id) != nil || !config.ValidUITheme(id) {
-			errBadRequest(w, "theme must name an installed theme (bootstrap, darkly, yeti) or be null")
+			errBadRequest(w, "theme must name an installed theme ("+strings.Join(config.UIThemes, ", ")+") or be null")
 			return
 		}
 		theme = sql.NullString{String: id, Valid: true}

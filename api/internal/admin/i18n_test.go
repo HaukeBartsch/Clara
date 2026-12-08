@@ -167,7 +167,7 @@ func TestPutMyUITheme(t *testing.T) {
 	}
 
 	// Every installed identifier is accepted (REQ-TECH-027).
-	for _, id := range []string{"bootstrap", "yeti"} {
+	for _, id := range []string{"bootstrap", "yeti", "slate", "united", "materia"} {
 		if rec := e.do("PUT", "/api/v1/users/me/ui-theme", map[string]any{"theme": id}, member); rec.Code != http.StatusOK {
 			t.Errorf("theme %q: got %d %s, want 200", id, rec.Code, rec.Body.String())
 		}
