@@ -552,6 +552,7 @@ final class LoginController extends Controller
     {
         return $this->standalone('login_tfa', [
             'pageTitle' => $this->i18n->t('login.mfa.title'),
+            'brandName' => $this->brandName(),
             'email' => $pending['email'],
             'method' => $pending['method'],
             // ?recovery=1 switches the field's help and hints to a recovery code
@@ -578,6 +579,7 @@ final class LoginController extends Controller
 
         return $this->standalone('login_enroll', [
             'pageTitle' => $this->i18n->t('login.enroll.title'),
+            'brandName' => $this->brandName(),
             'email' => Session::pendingSecondFactor()['email'] ?? '',
             'step' => (string) ($enrollment['method'] ?? 'choose'),
             'secret' => (string) ($enrollment['secret'] ?? ''),
@@ -626,8 +628,14 @@ final class LoginController extends Controller
         // A rejected credential re-renders the page with one translated line
         // (§3.3): the status stays 200 so the form is usable, and the reason is
         // logged rather than encoded in a status the browser cannot show.
+        $brand = $this->brandName();
+
         return $this->standalone('login', [
             'pageTitle' => $this->i18n->t('login.title'),
+            'brandName' => $brand,
+            'heading' => $brand !== ''
+                ? $this->i18n->t('login.heading_client', ['client' => $brand])
+                : $this->i18n->t('login.heading'),
             'email' => $email,
             'error' => $error,
             'errorLink' => $errorLink,
@@ -772,18 +780,41 @@ final class LoginController extends Controller
      */
     private function clientSignout(): ?string
     {
-        $next = $this->safeNext();
-        if (!str_starts_with($next, '/sso/authorize?')) {
-            return null;
-        }
-        parse_str((string) parse_url($next, PHP_URL_QUERY), $query);
-        $client = $this->config->ssoClient(is_string($query['client_id'] ?? null) ? $query['client_id'] : '');
+        $client = $this->nextClient();
         if ($client === null) {
             return null;
         }
         $base = explode('#', $client['redirect_uri'], 2)[0];
 
         return $base . (str_contains($base, '?') ? '&' : '?') . 'signout=1';
+    }
+
+    /**
+     * The registered client (Sequence K) whose /sso/authorize request this sign-in resumes,
+     * or null when the sign-in is CLARA's own. Only a configured client counts: the name it
+     * carries is SSO_CLIENT_n_NAME, never anything taken from the request.
+     *
+     * @return array{index: int, id: string, name: string, redirect_uri: string, logout_uri: string}|null
+     */
+    private function nextClient(): ?array
+    {
+        $next = $this->safeNext();
+        if (!str_starts_with($next, '/sso/authorize?')) {
+            return null;
+        }
+        parse_str((string) parse_url($next, PHP_URL_QUERY), $query);
+
+        return $this->config->ssoClient(is_string($query['client_id'] ?? null) ? $query['client_id'] : '');
+    }
+
+    /**
+     * What the sign-in pages are named after: the registered client that sent the user here
+     * (Fiona signs in through CLARA, and its users should see Fiona's name), or '' for CLARA's
+     * own sign-in, where the layout keeps app.name (REQ-UI-095).
+     */
+    private function brandName(): string
+    {
+        return $this->nextClient()['name'] ?? '';
     }
 
     /**

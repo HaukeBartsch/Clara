@@ -193,6 +193,25 @@ describe('/sso/authorize (Sequence K steps 1–2)', function (): void {
 });
 
 describe('the sign-in that /sso/authorize sends a visitor to (REQ-AUTH-096)', function (): void {
+    it('is named after the client, not CLARA (REQ-UI-095)', function (): void {
+        $next = '/sso/authorize?' . http_build_query(sso_authorize_query());
+        $page = router_for(http_request('GET', '/login', browser_headers(), [], ['next' => $next]), sso_config())->dispatch();
+
+        assert_contains('<h1 class="h4 mb-1">Sign in to Fiona</h1>', $page->body());
+        assert_contains('<div class="clara-brand mb-3">Fiona</div>', $page->body());
+        assert_contains('<title>Sign in · Fiona</title>', $page->body());
+        assert_true(!str_contains($page->body(), 'Sign in to Clara'));
+    });
+
+    it('keeps CLARA\'s name for CLARA\'s own sign-in and an unknown client', function (): void {
+        foreach (['/', '/sso/authorize?' . http_build_query(sso_authorize_query(['client_id' => 'other']))] as $next) {
+            $page = router_for(http_request('GET', '/login', browser_headers(), [], ['next' => $next]), sso_config())->dispatch();
+
+            assert_contains('Sign in to Clara', $page->body());
+            assert_contains('<div class="clara-brand mb-3">CLARA</div>', $page->body());
+        }
+    });
+
     it('lands on the posted next field after a credential sign-in', function (): void {
         $_SESSION = ['csrf_token' => str_repeat('c', 64)];
         api_route('/auth/verify-password', ['status' => 'ok']);

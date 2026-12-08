@@ -20,7 +20,7 @@
 
 use Clara\View;
 ?>
-<h1 class="h4 mb-1"><?= View::e($view->t('login.heading')) ?></h1>
+<h1 class="h4 mb-1"><?= View::e(($heading ?? '') !== '' ? $heading : $view->t('login.heading')) ?></h1>
 
 <?php if (($error ?? '') !== ''): ?>
     <?php

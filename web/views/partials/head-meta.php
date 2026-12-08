@@ -14,7 +14,10 @@
 
 use Clara\View;
 
-$documentTitle = $pageTitle === '' ? $view->t('app.name') : $pageTitle . ' · ' . $view->t('app.name');
+// The tab names the application signed in to: a registered client's name on its sign-in
+// pages (standalone layout, $brandName), CLARA's everywhere else.
+$tabBrand = ($brandName ?? '') !== '' ? $brandName : $view->t('app.name');
+$documentTitle = $pageTitle === '' ? $tabBrand : $pageTitle . ' · ' . $tabBrand;
 ?>
     <title><?= View::e($documentTitle) ?></title>
     <meta name="description" content="<?= View::e($view->t('app.tagline')) ?>">

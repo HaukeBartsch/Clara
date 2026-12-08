@@ -11,6 +11,9 @@
 use Clara\View;
 
 $pageTitle = $pageTitle ?? ($titleKey !== '' ? $view->t($titleKey) : '');
+// A sign-in that a registered application asked for (Sequence K) carries that application's
+// name (SSO_CLIENT_n_NAME): its users sign in to it, CLARA only does the work (REQ-UI-095).
+$brandName = ($brandName ?? '') !== '' ? $brandName : $view->t('app.name');
 ?>
 <!doctype html>
 <html lang="<?= View::e($view->currentLanguage()) ?>" data-bs-theme="<?= View::e($view->colorScheme()) ?>">
@@ -28,7 +31,7 @@ $pageTitle = $pageTitle ?? ($titleKey !== '' ? $view->t($titleKey) : '');
 <body class="clara-standalone">
     <div class="card clara-standalone-card shadow-sm">
         <div class="card-body p-4">
-            <div class="clara-brand mb-3"><?= View::e($view->t('app.name')) ?></div>
+            <div class="clara-brand mb-3"><?= View::e($brandName) ?></div>
             <?php require __DIR__ . '/../partials/alerts.php'; ?>
             <?= $content ?>
         </div>

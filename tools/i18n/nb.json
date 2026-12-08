@@ -38,6 +38,7 @@
     "action.close": "Lukk",
     "login.title": "Logg inn",
     "login.heading": "Logg inn i CLARA",
+    "login.heading_client": "Logg inn i {client}",
     "login.source_help": "Velg institusjonen din, og oppgi innloggingsinformasjonen din.",
     "login.provider.submit": "Logg inn med {provider}",
     "login.no_credentials": "Denne institusjonen logger inn via en av leverandørene over.",
