@@ -821,6 +821,49 @@ describe('record view (§8, REQ-UI-025…027)', function (): void {
         assert_same(1, data_api_calls('content=metadata'), 'one dictionary read serves branching and piping');
     });
 
+    it('shows a transfer field\'s note below its button, described by it (REQ-UI-065, §3.9)', function (): void {
+        sign_in();
+        m5_queue();
+        $fields = m5_fields();
+        $fields[] = m5_field(7, 'xfer', 'transfer', ['field_label' => 'Copy to follow-up', 'field_note' => "Run once\nafter [age]"]);
+        $GLOBALS['api_routes']['/api/v1/projects/3/instruments/7/fields'] = [];
+        api_route('/api/v1/projects/3/instruments/7/fields', $fields);
+        // The availability probe, queued before the bare project prefix that would answer it.
+        $project = $GLOBALS['api_routes']['/api/v1/projects/3'];
+        unset($GLOBALS['api_routes']['/api/v1/projects/3']);
+        api_route('/api/v1/projects/3/records/8DISC001/transfers', ['transfers' => [['field_name' => 'xfer', 'enabled' => true]]]);
+        $GLOBALS['api_routes']['/api/v1/projects/3'] = $project;
+
+        $body = m5_get('/projects/3/records/8DISC001', ['event' => 'baseline_arm_1', 'instrument' => 'intake'])->body();
+
+        assert_contains('form="clara-transfer-xfer" aria-describedby="f-xfer-note"', $body);
+        // Below the button, line breaks kept, values piped like any other note (REQ-UI-093).
+        assert_contains('<div class="form-text" id="f-xfer-note">Run once<br>' . "\n" . 'after <span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="age">42</span></div>', $body);
+    });
+
+    it('shows the notes of matrix rows and header fields (§3.9)', function (): void {
+        sign_in();
+        m5_queue();
+        $fields = m5_fields();
+        $fields[] = m5_field(7, 'part2', 'header', ['field_label' => 'Part 2', 'field_note' => "Ask once\nper [age]", 'branching_logic' => '[age] > 18']);
+        $fields[] = m5_field(8, 'm1', 'matrix', ['matrix_group' => 'g', 'choices' => '1$Low##2$High', 'field_note' => 'Last week']);
+        $fields[] = m5_field(9, 'm2', 'matrix', ['matrix_group' => 'g', 'choices' => '1$Low##2$High']);
+        m5_refield(7, $fields);
+
+        $body = m5_get('/projects/3/records/8DISC001', ['event' => 'baseline_arm_1', 'instrument' => 'intake'])->body();
+
+        // A header's note sits in the wrapper that carries its branching, so both hide together.
+        assert_contains('<div class="mt-4 mb-2 clara-field-header-group" data-clara-field="part2" data-clara-type="header" data-clara-branching="[age] &gt; 18">', $body);
+        assert_contains('<p class="form-text mt-1 mb-0">Ask once<br>' . "\n" . 'per <span class="clara-piped" data-clara-pipe-event="" data-clara-pipe-field="age">42</span></p>', $body);
+        // A matrix row's note sits under its label and describes each of its radios.
+        assert_contains('<div class="form-text mt-0" id="f-m1-note">Last week</div>', $body);
+        assert_contains('aria-label="M1: Low" aria-describedby="f-m1-note"', $body);
+        assert_contains('aria-label="M1: High" aria-describedby="f-m1-note"', $body);
+        // A row without a note is described by nothing.
+        assert_true(!str_contains($body, 'f-m2-note'), 'a row without a note has no note element');
+        assert_contains('aria-label="M2: Low">', $body);
+    });
+
     it('renders the form prefilled from the history, read newest-first (§8.3)', function (): void {
         sign_in();
         m5_queue();

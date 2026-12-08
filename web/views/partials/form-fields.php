@@ -172,19 +172,23 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                     $value = $shown($name);
                     $rowEditable = $canEdit && !DataEntry::isReadonly($field);
                     $rowError = isset($errors[$name]);
+                    $rowNote = ($field['field_note'] ?? '') !== '';
+                    // The row's note, then its error, describe each of its radios (§3.9).
+                    $rowDescribedBy = implode(' ', array_merge($rowNote ? ['f-' . $name . '-note'] : [], $rowError ? ['f-' . $name . '-error'] : []));
                     // Each radio names its row and choice; a required row says so in that name (§3.9).
                     $rowName = $plainLabel($field) . (!empty($field['required']) ? ' (' . $view->t('record.required') . ')' : '');
                     ?>
                     <tr<?= $fieldAttrs($field, $rowEditable ? null : $value) ?>>
                         <th scope="row" class="fw-normal">
                             <?= $pipe((string) ($field['field_label'] ?? $name)) ?><?= $requiredMark($field) ?>
+                            <?php if ($rowNote): ?><div class="form-text mt-0" id="f-<?= View::e($name) ?>-note"><?= $pipe((string) $field['field_note']) ?></div><?php endif; ?>
                             <?php if ($rowError): ?><div class="text-danger small" id="f-<?= View::e($name) ?>-error" data-clara-error><?= View::e($errors[$name]) ?></div><?php endif; ?>
                         </th>
                         <?php foreach ($item['choices'] as $choice): ?>
                             <td class="text-center">
                                 <?php if ($rowEditable): ?>
                                     <input class="form-check-input" type="radio" name="value[<?= View::e($name) ?>]" value="<?= View::e($choice['code']) ?>"
-                                           aria-label="<?= View::e($rowName . ': ' . $choice['label']) ?>"<?= $rowError ? ' aria-describedby="f-' . View::e($name) . '-error" aria-invalid="true"' : '' ?><?= $value === $choice['code'] ? ' checked' : '' ?>>
+                                           aria-label="<?= View::e($rowName . ': ' . $choice['label']) ?>"<?= $rowDescribedBy !== '' ? ' aria-describedby="' . View::e($rowDescribedBy) . '"' : '' ?><?= $rowError ? ' aria-invalid="true"' : '' ?><?= $value === $choice['code'] ? ' checked' : '' ?>>
                                 <?php elseif ($value === $choice['code']): ?>
                                     <span aria-label="<?= View::e($choice['label']) ?>">●</span>
                                 <?php endif; ?>
@@ -228,7 +232,11 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
     $invalid = $error !== '' ? ' aria-invalid="true"' : '';
     ?>
     <?php if ($type === 'header'): ?>
-        <h2 class="h5 fw-semibold mt-4 mb-2 clara-field-header"<?= $fieldAttrs($field) ?>><?= $pipe($label) ?></h2>
+        <?php // Heading and note share one wrapper, so branching logic shows and hides them together. ?>
+        <div class="mt-4 mb-2 clara-field-header-group"<?= $fieldAttrs($field) ?>>
+            <h2 class="h5 fw-semibold mb-0 clara-field-header"><?= $pipe($label) ?></h2>
+            <?php if ($hasNote): ?><p class="form-text mt-1 mb-0"><?= $pipe((string) $field['field_note']) ?></p><?php endif; ?>
+        </div>
         <?php continue; ?>
     <?php endif; ?>
     <?php if ($type === 'description'): ?>
@@ -242,16 +250,21 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                disabled (REQ-UI-003) — and never on a survey page, where $transferAccess is
                not set at all. The form it submits lives outside the values form (record.php);
                the button joins it by id, so no transfer control nests in the save form. */ ?>
+        <?php // Its note shows below the button, described by it as on any other field (§3.9). ?>
+        <?php $transferDescribedBy = $hasNote ? ' aria-describedby="' . View::e($id . '-note') . '"' : ''; ?>
         <?php if (!empty($transferAccess[$name])): ?>
             <div class="mb-3 clara-field clara-transfer">
                 <div class="form-label mb-1"><?= $pipe($label !== '' ? $label : $name) ?></div>
                 <div class="input-group input-group-sm w-auto">
-                    <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"><?= View::e($view->t('record.transfer.button')) ?></button>
+                    <button class="btn btn-sm btn-primary" type="submit" form="clara-transfer-<?= View::e($name) ?>"<?= $transferDescribedBy ?>><?= View::e($view->t('record.transfer.button')) ?></button>
                     <?php if ($exists): ?>
                         <?php // The button's runs (REQ-UI-091, REQ-API-193), joined to it as its addon. ?>
                         <?= $historyButton($name) ?>
                     <?php endif; ?>
                 </div>
+                <?php if ($hasNote): ?>
+                    <div class="form-text" id="<?= View::e($id) ?>-note"><?= $pipe((string) $field['field_note']) ?></div>
+                <?php endif; ?>
             </div>
         <?php elseif (!empty($transferPending[$name])): ?>
             <?php /* A record not saved yet has nothing to probe (REQ-UI-065): the button shows
@@ -259,9 +272,12 @@ $fieldAttrs = static function (array $field, ?string $staticValue = null) use ($
                    focusable wrapper. No form attribute — there is nothing to submit. */ ?>
             <div class="mb-3 clara-field clara-transfer">
                 <div class="form-label mb-1"><?= $pipe($label !== '' ? $label : $name) ?></div>
-                <span class="d-inline-block" tabindex="0" title="<?= View::e($view->t('record.transfer.unsaved')) ?>">
+                <span class="d-inline-block" tabindex="0" title="<?= View::e($view->t('record.transfer.unsaved')) ?>"<?= $transferDescribedBy ?>>
                     <button class="btn btn-sm btn-primary" type="button" disabled aria-disabled="true"><?= View::e($view->t('record.transfer.button')) ?></button>
                 </span>
+                <?php if ($hasNote): ?>
+                    <div class="form-text" id="<?= View::e($id) ?>-note"><?= $pipe((string) $field['field_note']) ?></div>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
         <?php continue; ?>
