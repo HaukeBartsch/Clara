@@ -216,15 +216,17 @@ final class RecordStatusController extends DataEntryController
         $path = '/api/v1/projects/' . $this->projectIdOf($detail) . self::readOf($counts);
 
         return Response::stream(function (StreamSink $sink) use ($path, $counts): void {
+            // The session lock would block the user's other pages for as long as the read runs
+            // (Session::close) — including the time the API takes before its first line, so it
+            // is released before the API is asked. A revocation answered to this read takes the
+            // lock back itself (ApiClient, Session::reopen).
+            Session::close();
             $tail = '';
             try {
                 $this->api->stream($path, [],
                     static function () use ($sink): void {
-                        // The session lock would block the user's other pages for as long as
-                        // the read runs (Session::close). The relay's own work grows with the
-                        // project, and the transfer has no overall limit, only the stalled-
-                        // transfer one of the transport (REQ-UI-074).
-                        Session::close();
+                        // The relay's own work grows with the project, and the transfer has no
+                        // overall limit, only the stalled-transfer one of the transport (REQ-UI-074).
                         if (function_exists('set_time_limit')) {
                             set_time_limit(0);
                         }

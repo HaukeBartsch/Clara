@@ -818,6 +818,21 @@ final class Session
         }
     }
 
+    /**
+     * Takes the lock of a session close() released back, for the one write that must still
+     * persist after a long response gave it up early: a revocation the API answers to a
+     * streamed read (REQ-AUTH-074). The id is the one this request ran under, so the browser
+     * keeps its cookie; the state is read anew, since other pages may have written it
+     * meanwhile. Does nothing while the session is open, when none was ever started, or once
+     * the response has begun — by then nothing written could reach the client anyway.
+     */
+    public static function reopen(): void
+    {
+        if (session_status() === PHP_SESSION_NONE && session_id() !== '' && !headers_sent()) {
+            session_start();
+        }
+    }
+
     /** Destroys the session and its cookie (Sequence D step 4). */
     public static function destroy(): void
     {

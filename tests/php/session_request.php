@@ -11,7 +11,11 @@
 // presents (null for none), `now` the clock lifecycle() reads, and optionally `establish`
 // — a user object to sign in with instead of running the lifecycle. Output (JSON on
 // stdout): the id the request ended with, the lifecycle outcome, and who is signed in.
-// With `inspect` (a session id) instead, it prints that session file's contents.
+// With `inspect` (a session id) instead, it prints that session file's contents. With
+// `after_close` set, the request then releases its session as a streamed read does
+// (Session::close) and goes on as that read can: "write" changes the state without and then
+// with the lock taken back (Session::reopen), "revoke" ends the session the way ApiClient
+// does for a `session_revoked` answer.
 // Not a test file itself: run.php only collects *_test.php.
 
 declare(strict_types=1);
@@ -68,6 +72,20 @@ if (is_array($in['establish'] ?? null)) {
     $_SESSION['rotated_at'] = $now;
 } else {
     $outcome = Session::lifecycle($config, $now);
+}
+
+$afterClose = $in['after_close'] ?? null;
+if ($afterClose !== null) {
+    Session::close();
+    if ($afterClose === 'write') {
+        $_SESSION['written_while_closed'] = true; // lost: nothing persists after close()
+        Session::reopen();
+        $_SESSION['written_after_reopen'] = true;
+    } elseif ($afterClose === 'revoke') {
+        Session::reopen();
+        Session::reset();
+        Session::flash('warning', 'revoked');
+    }
 }
 
 echo json_encode([

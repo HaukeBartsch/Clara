@@ -215,6 +215,9 @@ final class ApiClient
             'path' => $path,
             'user' => Session::userId(),
         ]);
+        // A streamed read releases the session before it calls (Session::close), so the
+        // lock is taken back first: the ended session has to reach the store either way.
+        Session::reopen();
         Session::reset();
 
         throw new SessionRevoked('session revoked');

@@ -124,11 +124,15 @@ final class ProjectController extends ProjectPageController
         $path = '/api/v1/projects/' . $this->projectIdOf($detail) . '/completeness';
 
         return Response::stream(function (StreamSink $sink) use ($path): void {
+            // Released before the API is asked, not when it starts answering: the count runs
+            // to its end before the first line, and the page the user opens next would wait on
+            // the session lock for all of it. A revocation answered to this read takes the lock
+            // back itself (ApiClient, Session::reopen).
+            Session::close();
             $tail = '';
             try {
                 $this->api->stream($path, [],
                     static function () use ($sink): void {
-                        Session::close(); // the user's other pages must not wait on the lock
                         if (function_exists('set_time_limit')) {
                             set_time_limit(0);
                         }

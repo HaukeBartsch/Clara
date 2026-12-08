@@ -357,11 +357,14 @@ describe('session epoch adoption (REQ-AUTH-074)', function (): void {
  *
  * @return array{sid: string, outcome: array{verdict: string, user_id: int}|null, user_id: int, authenticated: bool, epoch: int|null}
  */
-function session_request(string $dir, ?string $cookie, int $now, ?array $establish = null): array
+function session_request(string $dir, ?string $cookie, int $now, ?array $establish = null, ?string $afterClose = null): array
 {
     $input = ['dir' => $dir, 'cookie' => $cookie, 'now' => $now];
     if ($establish !== null) {
         $input['establish'] = $establish;
+    }
+    if ($afterClose !== null) {
+        $input['after_close'] = $afterClose;
     }
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/session_request.php')
         . ' ' . escapeshellarg((string) json_encode($input)) . ' 2>&1';
@@ -460,6 +463,45 @@ describe('session id rotation against a real session store (REQ-AUTH-072/073)', 
         assert_same('idle', $idle['outcome']['verdict']);
         assert_true(!$idle['authenticated']);
         assert_same(null, session_file($dir, $state['s1']), 'its file is gone');
+        array_map('unlink', glob($dir . '/sess_*') ?: []);
+        @rmdir($dir);
+    });
+});
+
+describe('a session released early by a streamed read (Session::close, Session::reopen)', function (): void {
+    // The Overview's completeness count and the Record Status Dashboard's region release the
+    // session before they ask the API, so the user's next page does not wait on the lock for
+    // the whole read; a revocation the API answers to that read must still end the session.
+    $dir = sys_get_temp_dir() . '/clara-session-reopen-' . getmypid();
+    @mkdir($dir, 0700, true);
+    array_map('unlink', glob($dir . '/sess_*') ?: []);
+
+    $user = ['id' => 7, 'email' => 'member@example.org', 'display_name' => 'Member', 'session_epoch' => 3];
+    $t = LIFECYCLE_NOW;
+
+    it('keeps the id and persists what is written once the lock is taken back', function () use ($dir, $user, $t): void {
+        $sid = session_request($dir, null, $t, $user)['sid'];
+
+        $after = session_request($dir, $sid, $t + 10, null, 'write');
+
+        assert_same($sid, $after['sid'], 'the browser keeps its cookie');
+        $stored = session_file($dir, $sid) ?? [];
+        assert_same(true, $stored['written_after_reopen'] ?? null);
+        assert_true(!isset($stored['written_while_closed']), 'a write while released is not persisted');
+        assert_same(7, $stored['user_id'] ?? null, 'the sign-in survives');
+    });
+
+    it('ends the session for good when a revocation arrives after the release', function () use ($dir, $user, $t): void {
+        $sid = session_request($dir, null, $t, $user)['sid'];
+
+        $after = session_request($dir, $sid, $t + 10, null, 'revoke');
+
+        assert_true(!$after['authenticated']);
+        assert_true($after['sid'] !== $sid, 'a fresh anonymous id');
+        assert_same(null, session_file($dir, $sid), 'the signed-in id is gone from the store');
+        $stored = session_file($dir, $after['sid']) ?? [];
+        assert_true(!isset($stored['user_id']), 'the successor holds no identity');
+        assert_same('revoked', $stored['_flash'][0]['text'] ?? null, 'the login page can say why');
         array_map('unlink', glob($dir . '/sess_*') ?: []);
         @rmdir($dir);
     });
