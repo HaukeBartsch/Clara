@@ -11,6 +11,10 @@
  * The browser checks that the two new-password fields agree; this form is authoritative
  * about it and about the length policy the API applies (12 characters minimum, security
  * finding F12), so the hint states the rule rather than leaving it to a rejection.
+ *
+ * An account without a local credential (GD-23) sees the line that says so above the form,
+ * and the form greyed out — a disabled fieldset, so nothing can be posted for the API to
+ * refuse with 409 `no_local_credential` (REQ-UI-096).
  */
 
 use Clara\View;
@@ -30,10 +34,13 @@ $hasLocalCredential = $hasLocalCredential ?? true;
 
 <?php if (!$hasLocalCredential): ?>
     <!-- Nothing to change: the account authenticates through a provider (GD-23). -->
-    <p class="text-body-secondary"><?= View::e($view->t('account.password.no_local_credential')) ?></p>
-<?php else: ?>
-    <form method="post" action="/account/password?action=change" class="clara-password-form" data-clara-password-form>
-        <?= $view->csrfField() ?>
+    <div class="alert alert-secondary py-2 small" role="note" id="clara-password-provider-managed">
+        <?= View::e($view->t('account.password.no_local_credential')) ?>
+    </div>
+<?php endif; ?>
+<form method="post" action="/account/password?action=change" class="clara-password-form" data-clara-password-form>
+    <?= $view->csrfField() ?>
+    <fieldset<?= $hasLocalCredential ? '' : ' disabled aria-describedby="clara-password-provider-managed"' ?>>
 
         <div class="mb-3">
             <label class="form-label" for="current-password"><?= View::e($view->t('account.password.current')) ?></label>
@@ -61,5 +68,5 @@ $hasLocalCredential = $hasLocalCredential ?? true;
         </div>
 
         <button class="btn btn-primary" type="submit"><?= View::e($view->t('action.save')) ?></button>
-    </form>
-<?php endif; ?>
+    </fieldset>
+</form>

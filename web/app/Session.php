@@ -914,6 +914,16 @@ final class Session
         return self::authSource() === 'local';
     }
 
+    /**
+     * True when the account signs in through an OAuth2 provider. The provider owns its password
+     * and decides whether a second factor is needed (REQ-AUTH-055), so the account page shows
+     * Two-factor and Password greyed out with an explanation (§2.8, REQ-UI-096).
+     */
+    public static function signsInThroughProvider(): bool
+    {
+        return self::authSource() === 'oauth2';
+    }
+
     public static function uiLanguage(): string
     {
         $language = (string) ($_SESSION['ui_language'] ?? '');

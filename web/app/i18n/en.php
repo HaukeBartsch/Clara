@@ -995,6 +995,8 @@ return [
     'tfa.email_unavailable' => 'Codes by e-mail are not available on this installation: it has no mail server configured.',
     'tfa.failure.no_email' => 'This installation cannot send e-mail, so a code by e-mail is not available. Use an authenticator app instead.',
     'tfa.failure.send_failed' => 'The code could not be sent. Try again shortly or use a recovery code.',
+    // Above the greyed-out enable controls of a provider account (REQ-UI-096).
+    'tfa.provider_managed' => 'You sign in through a single sign-on provider (OAuth2). That sign-in never asks for this second factor: the provider decides whether a second factor is needed, so there is nothing to set up here.',
     // The single sign-on note, shown to administrators only (REQ-UI-085, DEV-UI-27).
     'tfa.sso.heading' => 'Single sign-on is not covered',
     'tfa.sso.body' => 'This second factor protects CLARA-account and directory (LDAP) sign-ins only. A sign-in through a single sign-on provider (OAuth2 / OpenID Connect, for example PingFederate) never asks for it, and the installation-wide requirement (AUTH_REQUIRE_2FA) does not apply to it: the provider decides whether a second factor is needed.',
@@ -1029,7 +1031,9 @@ return [
     'account.password.policy' => 'At least 12 characters.',
     'account.password.mismatch' => 'The two passwords do not match.',
     'account.password.changed' => 'Your password has been changed.',
-    'account.password.no_local_credential' => 'This account signs in through an identity provider, so it has no local password to change.',
+    'account.password.no_local_credential' => 'This account signs in through an identity provider, so it has no local password to change. Your password is managed by that provider.',
+    // The account panel's line under greyed-out Two-factor and Password entries (REQ-UI-096).
+    'account.provider_managed.note' => 'You sign in through a single sign-on provider (OAuth2). Your password and any second factor are managed by that provider, so these settings do not apply here.',
     'account.password.failure.missing' => 'Enter your current password and the new one twice.',
     'account.password.failure.mismatch' => 'The two new passwords do not match.',
 

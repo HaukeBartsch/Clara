@@ -61,7 +61,7 @@ describe('account page — Profile (§2.8)', function (): void {
         assert_contains('href="/account/password"', $body);
     });
 
-    it('lists no Password section for an account that authenticates through a provider (GD-23)', function (): void {
+    it('greys out Two-factor and Password for an OAuth2 account and says why (REQ-UI-096)', function (): void {
         sign_in(['auth_source' => 'oauth2']);
         queue_shell();
         api_route('/api/v1/users/me/region', ['region' => 'OUS', 'preferred_region' => null,
@@ -70,7 +70,39 @@ describe('account page — Profile (§2.8)', function (): void {
         $body = router_for(http_request('GET', '/account', browser_headers()))->dispatch()->body();
 
         assert_contains('href="/account/tokens"', $body);
+        assert_not_contains('href="/account/two-factor"', $body, 'a greyed-out entry is not a link');
+        assert_not_contains('href="/account/password"', $body, 'a greyed-out entry is not a link');
+        assert_same(2, substr_count($body, 'class="nav-link disabled" aria-disabled="true"'));
+        assert_true(preg_match('~<span class="nav-link disabled"[^>]*>\s*Two-factor authentication\s*</span>~', $body) === 1);
+        assert_true(preg_match('~<span class="nav-link disabled"[^>]*>\s*Password\s*</span>~', $body) === 1);
+        assert_contains('id="clara-nav-note"', $body);
+        assert_contains('managed by that provider', $body);
+    });
+
+    it('lists no Password section for an LDAP account and greys nothing out (GD-23)', function (): void {
+        sign_in(['auth_source' => 'ldap']);
+        queue_shell();
+        api_route('/api/v1/users/me/region', ['region' => 'OUS', 'preferred_region' => null,
+            'automatic_region' => 'OUS', 'automatic_region_source' => 'provider']);
+
+        $body = router_for(http_request('GET', '/account', browser_headers()))->dispatch()->body();
+
+        assert_contains('href="/account/two-factor"', $body);
         assert_not_contains('href="/account/password"', $body);
+        assert_not_contains('nav-link disabled', $body);
+        assert_not_contains('id="clara-nav-note"', $body);
+    });
+
+    it('greys out nothing for a local account', function (): void {
+        sign_in();
+        queue_shell();
+        api_route('/api/v1/users/me/region', ['region' => 'OUS', 'preferred_region' => null,
+            'automatic_region' => 'OUS', 'automatic_region_source' => 'provider']);
+
+        $body = router_for(http_request('GET', '/account', browser_headers()))->dispatch()->body();
+
+        assert_not_contains('nav-link disabled', $body);
+        assert_not_contains('id="clara-nav-note"', $body);
     });
 
     it('gives the two-factor and password sections the same panel', function (): void {

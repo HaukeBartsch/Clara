@@ -17,6 +17,11 @@
 // 409 `smtp_not_configured` when no relay exists (REQ-AUTH-057), and that answer is what
 // hides the control for the render it arrives on — a cached "no SMTP" would outlive the
 // configuration change it describes.
+//
+// An account that signs in through an OAuth2 provider is never asked for this factor — the
+// provider decides (REQ-AUTH-055) — so for it the section explains that and shows the
+// enable controls greyed out, and the enrollment actions are refused here before the API is
+// asked (REQ-UI-096). Disable stays available: a factor left from before is still removable.
 
 declare(strict_types=1);
 
@@ -39,6 +44,9 @@ final class TwoFactorController extends Controller
     /** POST /account/two-factor?action=totp_start — a fresh secret, shown once. */
     public function startTotp(): Response
     {
+        if (Session::signsInThroughProvider()) {
+            return $this->refuseForProvider();
+        }
         try {
             $enrollment = $this->api->post('/api/v1/users/me/tfa/totp/enroll');
         } catch (ApiException $e) {
@@ -55,12 +63,19 @@ final class TwoFactorController extends Controller
     /** POST /account/two-factor?action=totp_confirm — activate it; codes show once. */
     public function confirmTotp(): Response
     {
+        if (Session::signsInThroughProvider()) {
+            return $this->refuseForProvider();
+        }
+
         return $this->confirmFactor('/api/v1/users/me/tfa/totp/confirm', 'totp');
     }
 
     /** POST /account/two-factor?action=email_start — the confirmation code by e-mail. */
     public function startEmail(): Response
     {
+        if (Session::signsInThroughProvider()) {
+            return $this->refuseForProvider();
+        }
         try {
             $this->api->post('/api/v1/users/me/tfa/email/start');
         } catch (ApiException $e) {
@@ -73,6 +88,10 @@ final class TwoFactorController extends Controller
     /** POST /account/two-factor?action=email_confirm — activate the e-mail factor. */
     public function confirmEmail(): Response
     {
+        if (Session::signsInThroughProvider()) {
+            return $this->refuseForProvider();
+        }
+
         return $this->confirmFactor('/api/v1/users/me/tfa/email/confirm', 'email');
     }
 
@@ -118,6 +137,18 @@ final class TwoFactorController extends Controller
     }
 
     // --- shared steps ---------------------------------------------------------
+
+    /**
+     * An enrollment step posted for an account that signs in through a provider: nothing is
+     * sent to the API, and the status view — which explains why — is where it lands
+     * (REQ-UI-096). Only a hand-made request gets here; the page offers no enabled control.
+     */
+    private function refuseForProvider(): Response
+    {
+        $this->logger->info('two-factor enrollment refused for a provider account');
+
+        return Response::redirect('/account/two-factor');
+    }
 
     /**
      * Confirms whichever factor was being enrolled. The response carries the recovery
@@ -254,6 +285,9 @@ final class TwoFactorController extends Controller
             // or the account has no address to send codes to (REQ-AUTH-109).
             'emailAvailable' => empty($view['emailUnavailable']) && !$noAddress,
             'emailNoAddress' => $noAddress,
+            // The provider decides about a second factor for this account (REQ-UI-096): the
+            // view explains that and greys the enable controls out.
+            'providerManaged' => Session::isAuthenticated() && Session::signsInThroughProvider(),
             // A section of the account page (§2.8, REQ-UI-063).
             'nav' => Navigation::accountNav('two_factor'),
             // The single sign-on note (REQ-UI-085): null for anyone but an administrator,

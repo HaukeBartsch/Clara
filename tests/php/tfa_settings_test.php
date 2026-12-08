@@ -292,3 +292,57 @@ describe('two-factor settings (§2.5, REQ-UI-039)', function (): void {
         assert_not_contains('MIN_ACR', $body);
     });
 });
+
+describe('two-factor settings of an OAuth2 account (REQ-UI-096)', function (): void {
+    it('explains that the provider decides and shows the enable controls greyed out', function (): void {
+        sign_in(['auth_source' => 'oauth2']);
+        queue_tfa_status();
+
+        $response = router_for(http_request('GET', '/account/two-factor', browser_headers()))->dispatch();
+        $body = $response->body();
+
+        assert_same(200, $response->status());
+        assert_contains('id="clara-tfa-provider-managed"', $body);
+        assert_contains('the provider decides whether a second factor is needed', $body);
+        assert_contains('<fieldset disabled aria-describedby="clara-tfa-provider-managed">', $body);
+        assert_contains('action=totp_start', $body, 'greyed out, not removed');
+    });
+
+    it('leaves a local account’s enable controls usable and says nothing about a provider', function (): void {
+        sign_in();
+        queue_tfa_status();
+
+        $body = router_for(http_request('GET', '/account/two-factor', browser_headers()))->dispatch()->body();
+
+        assert_not_contains('clara-tfa-provider-managed', $body);
+        assert_not_contains('<fieldset disabled', $body);
+    });
+
+    it('refuses every enrollment step before the API is asked', function (): void {
+        foreach (['totp_start', 'totp_confirm', 'email_start', 'email_confirm'] as $action) {
+            resetApi();
+            sign_in(['auth_source' => 'oauth2']);
+            queue_tfa_status();
+
+            $response = tfa_post($action, ['code' => '123456']);
+
+            assert_same(302, $response->status(), $action);
+            assert_same('/account/two-factor', $response->headers()['Location'] ?? '', $action);
+            assert_same(0, api_calls_to('/tfa/totp'), $action);
+            assert_same(0, api_calls_to('/tfa/email'), $action);
+        }
+    });
+
+    it('still lets a factor left from before be disabled', function (): void {
+        sign_in(['auth_source' => 'oauth2']);
+        queue_shell();
+        api_route('/api/v1/users/me/tfa/disable', ['method' => 'off']);
+        queue_tfa_status(['method' => 'totp', 'enrolled_at' => '2026-09-30 12:00:00', 'recovery_codes_remaining' => 8]);
+
+        $page = router_for(http_request('GET', '/account/two-factor', browser_headers()))->dispatch()->body();
+        assert_contains('action=disable', $page);
+
+        tfa_post('disable', ['code' => '492817']);
+        assert_same(1, api_calls_to('/tfa/disable'));
+    });
+});

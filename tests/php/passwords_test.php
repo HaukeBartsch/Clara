@@ -34,7 +34,9 @@ describe('change own password (§2.6, REQ-AUTH-061)', function (): void {
 
         $response = router_for(http_request('GET', '/account/password', browser_headers()))->dispatch();
 
-        assert_not_contains('name="current_password"', $response->body());
+        // Greyed out, not removed (REQ-UI-096): the fields are there, inside a disabled fieldset.
+        assert_contains('<fieldset disabled aria-describedby="clara-password-provider-managed">', $response->body());
+        assert_contains('id="clara-password-provider-managed"', $response->body());
         assert_contains('identity provider', $response->body());
     });
 

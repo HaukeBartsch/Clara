@@ -12,6 +12,10 @@
  * the vendored qrcodejs (`Design/Technology_Stack_Design.md` §3, assets/js/two_factor.js);
  * its panel stays hidden until then, so without scripts the manual key — which works with
  * every authenticator app — is the way in.
+ *
+ * For an account that signs in through an OAuth2 provider (`$providerManaged`) the section
+ * says that the provider decides about a second factor and shows the enable controls greyed
+ * out (REQ-UI-096); the controller refuses those actions as well.
  */
 
 use Clara\View;
@@ -19,6 +23,7 @@ use Clara\View;
 /** @var array{method: string, enrolled_at: string, recovery_codes_remaining: int} $tfa */
 $tfa = $tfa ?? ['method' => 'off', 'enrolled_at' => '', 'recovery_codes_remaining' => 0];
 $step = $step ?? '';
+$providerManaged = $providerManaged ?? false;
 ?>
 <h1 class="h4 mb-3"><?= View::e($view->t('tfa.heading')) ?></h1>
 
@@ -43,6 +48,12 @@ $step = $step ?? '';
         </div>
     <?php endif; ?>
 </div>
+
+<?php if ($providerManaged): ?>
+    <div class="alert alert-secondary py-2 small" role="note" id="clara-tfa-provider-managed">
+        <?= View::e($view->t('tfa.provider_managed')) ?>
+    </div>
+<?php endif; ?>
 
 <?php if (is_array($ssoProviders ?? null)): ?>
     <!-- Administrators only (REQ-UI-085): the sign-ins this factor does not guard, and what
@@ -165,6 +176,9 @@ $step = $step ?? '';
 <?php elseif ($tfa['method'] === 'off'): ?>
     <!-- Nothing enabled yet: offer the methods this installation can deliver (§2.5). -->
     <p class="text-body-secondary small mb-3"><?= View::e($view->t('tfa.enable_help')) ?></p>
+    <?php /* Greyed out, not removed, for a provider account (REQ-UI-096): the controls stay
+             in view next to the line above that explains why they do not apply. */ ?>
+    <fieldset<?= $providerManaged ? ' disabled aria-describedby="clara-tfa-provider-managed"' : '' ?>>
     <form method="post" action="/account/two-factor?action=totp_start" class="mb-2">
         <?= $view->csrfField() ?>
         <button class="btn btn-primary w-100" type="submit"><?= View::e($view->t('tfa.start_totp')) ?></button>
@@ -179,6 +193,7 @@ $step = $step ?? '';
     <?php else: ?>
         <p class="small text-body-secondary mb-0"><?= View::e($view->t('tfa.email_unavailable')) ?></p>
     <?php endif; ?>
+    </fieldset>
 
 <?php else: ?>
     <!-- A factor is on: disable asks for a current code or a recovery code (§2.5). -->

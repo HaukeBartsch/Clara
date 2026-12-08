@@ -71,21 +71,28 @@ final class Navigation
 
     /**
      * The account page's sections (§2.8, REQ-UI-063) in panel order — every one is the acting
-     * user's own, so the only gate is the Password entry: it exists only for an account with a
-     * local credential to change (GD-23); an entry whose only outcome is "this account signs
-     * in through a provider" offers nothing (§3.1). `/account` opens on Profile.
+     * user's own. Two gates apply, both to the provider-owned sections:
      *
-     * @return list<array{key: string, path: string, labelKey: string}>
+     *   * an account that signs in through an OAuth2 provider sees Two-factor and Password
+     *     **greyed out** (`disabled`), and the panel says why — the provider owns both
+     *     (REQ-UI-096, DEV-UI-31, the one exception to §3.1's "absent, not disabled");
+     *   * any other account without a local credential (LDAP) has no Password entry at all
+     *     (GD-23, §3.1).
+     *
+     * `/account` opens on Profile.
+     *
+     * @return list<array{key: string, path: string, labelKey: string, disabled: bool}>
      */
     public static function accountSections(): array
     {
+        $provider = Session::signsInThroughProvider();
         $sections = [
-            ['key' => 'profile', 'path' => '/account', 'labelKey' => 'account.section.profile'],
-            ['key' => 'tokens', 'path' => '/account/tokens', 'labelKey' => 'account.section.tokens'],
-            ['key' => 'two_factor', 'path' => '/account/two-factor', 'labelKey' => 'nav.two_factor'],
+            ['key' => 'profile', 'path' => '/account', 'labelKey' => 'account.section.profile', 'disabled' => false],
+            ['key' => 'tokens', 'path' => '/account/tokens', 'labelKey' => 'account.section.tokens', 'disabled' => false],
+            ['key' => 'two_factor', 'path' => '/account/two-factor', 'labelKey' => 'nav.two_factor', 'disabled' => $provider],
         ];
-        if (Session::hasLocalCredential()) {
-            $sections[] = ['key' => 'password', 'path' => '/account/password', 'labelKey' => 'nav.password'];
+        if ($provider || Session::hasLocalCredential()) {
+            $sections[] = ['key' => 'password', 'path' => '/account/password', 'labelKey' => 'nav.password', 'disabled' => $provider];
         }
 
         return $sections;
@@ -93,23 +100,31 @@ final class Navigation
 
     /**
      * The account page's left panel with `$key` marked — explicitly, because Profile's path
-     * `/account` is a prefix of every other section's (§2.4 B).
+     * `/account` is a prefix of every other section's (§2.4 B). With greyed-out entries the
+     * panel carries the line that explains them (REQ-UI-096).
      *
-     * @return array{headingKey: string, items: list<array{path: string, labelKey: string, active: bool}>}
+     * @return array{headingKey: string, items: list<array{path: string, labelKey: string, active: bool, disabled: bool}>, noteKey?: string}
      */
     public static function accountNav(string $key): array
     {
-        return [
+        $sections = self::accountSections();
+        $nav = [
             'headingKey' => 'nav.account',
             'items' => array_map(
                 static fn (array $section): array => [
                     'path' => $section['path'],
                     'labelKey' => $section['labelKey'],
                     'active' => $section['key'] === $key,
+                    'disabled' => $section['disabled'],
                 ],
-                self::accountSections()
+                $sections
             ),
         ];
+        if (in_array(true, array_column($sections, 'disabled'), true)) {
+            $nav['noteKey'] = 'account.provider_managed.note';
+        }
+
+        return $nav;
     }
 
     /**
