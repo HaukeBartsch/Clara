@@ -83,6 +83,12 @@ from stress_api import API, MetricsSampler, mb, metrics_block, record_cells, wri
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ODM = os.path.join(os.path.dirname(HERE), "assets", "Incoming_odm_2026-10-25.xml")
 
+# Set on the project right after the ODM import builds it (REQ-DB-059), so anyone who
+# finds it in the project list sees at once that it holds generated data.
+PROJECT_DESCRIPTION = ("Created by the CLARA Incoming stress test (stress/incoming_stress.py) "
+                       "for testing and monitoring only.\nAll records are randomly generated; "
+                       "do not use this project for study data.")
+
 # The repeating instruments of the Incoming design. The study instrument is not named
 # here: it is whichever instrument holds the record identifier (GD-8).
 SERIES_INSTRUMENT = "Series"
@@ -320,6 +326,8 @@ def setup(api, cfg):
     else:
         built = import_odm(api, cfg.odm, cfg.project_name)
         project_id = built["project_id"]
+        # The ODM document's own description is the production project's; replace it.
+        api.admin("PUT", f"/api/v1/projects/{project_id}", {"description": PROJECT_DESCRIPTION})
         print(f"setup: ODM import built {cfg.project_name} (id {project_id}): "
               f"{built['instruments']} instruments, {built['fields']} fields", flush=True)
     plan = read_plan(api, project_id, cfg.project_name)

@@ -261,6 +261,7 @@ function build(region, rows, sortable, onRow) {
         // Off while rows are still arriving: they are appended, and would land out of order
         // under a sorted column.
         headerSort: sortable,
+        cssClass: "clara-record-id",
         formatter: (cell) => el("a", { href: recordLink(base, cell.getValue()) }, cell.getValue()),
       },
       ...eventGroups(base, columns),

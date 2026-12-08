@@ -84,6 +84,26 @@ be removed** — the SIL Open Font License requires the licence to accompany the
 font files. Only the TTFs are available here (the upstream Fontsource package
 also offers WOFF2); they are served locally either way.
 
+## Geist Mono
+
+| | |
+|---|---|
+| Source | Google Fonts repository, `ofl/geistmono/` (SIL OFL 1.1, Copyright 2024 The Geist Project Authors) |
+| Files taken | `GeistMono[wght].ttf` (saved as `GeistMono-VariableFont_wght.ttf`), `OFL.txt` |
+| SHA-256 | `d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196` (TTF), `1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f` (`OFL.txt`) |
+
+```sh
+mkdir -p web/assets/vendor/fonts/geist-mono
+curl -sfL 'https://github.com/google/fonts/raw/main/ofl/geistmono/GeistMono%5Bwght%5D.ttf' \
+  -o web/assets/vendor/fonts/geist-mono/GeistMono-VariableFont_wght.ttf
+curl -sfL https://github.com/google/fonts/raw/main/ofl/geistmono/OFL.txt \
+  -o web/assets/vendor/fonts/geist-mono/OFL.txt
+```
+
+One variable file covers weights 100–900; the `@font-face` rule lives in
+`web/assets/app.css`. As with Geist, **`OFL.txt` must stay beside the font**.
+The source is the moving `main` branch, so check the SHA-256 above after a fetch.
+
 ## Tabulator 6.6.1
 
 | | |

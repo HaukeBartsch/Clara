@@ -102,7 +102,7 @@ redcap-replacement/
 │           ├── bootstrap/          # Bootstrap 5.3.x
 │           │   └── themes/         # darkly/, yeti/ — full-replacement bootstrap.min.css per theme, remote @imports stripped (GD-26, REQ-TECH-027)
 │           ├── tabulator/          # table rendering (AGENTS.md)
-│           ├── fonts/              # Geist (interface font) and League Gothic
+│           ├── fonts/              # Geist (interface font), Geist Mono and League Gothic
 │           ├── swagger-ui/         # Control Panel API documentation section (REQ-UI-057)
 │           ├── d3/                 # d3 + d3-sankey: Monitoring charts (REQ-UI-064), assistant charts, API documentation relevance diagram (REQ-UI-057)
 │           ├── qrcodejs/           # TOTP enrollment QR code (§3, REQ-AUTH-056, REQ-UI-039)

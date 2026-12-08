@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development stack for the Playwright specs (REQ-TECH-028, Design/Technology_Stack_Design.md §6):
+# Development stack for the Playwright specs (REQ-TECH-028, Design/Technology_Stack_Design.md §6):  
 # the real Go API on a throwaway SQLite file plus web/public under `php -S`, wired together with
 # the four authentication-source names the login spec asserts against.
 #
@@ -68,10 +68,11 @@ cleanup() {
   if [[ -n "${web_pid:-}" ]]; then
     # `php -S` with PHP_CLI_SERVER_WORKERS forks its workers, and stopping the parent does not stop
     # them: they outlive it as orphans of PID 1, still holding the web port, and the next run's
-    # preflight refuses to start. So the workers go first — found by their parent while it still is
-    # their parent — then the parent, and the port is waited for so the next run finds it free.
-    pkill -TERM -P "$web_pid" 2>/dev/null || true
-    kill "$web_pid" 2>/dev/null || true
+    # preflight refuses to start. Finding them by parent fails once the parent has died on its own,
+    # so the server runs in a process group of its own (see its launch below) and the whole group
+    # is signalled — the group outlives its leader. The port is then waited for so the next run
+    # finds it free.
+    kill -TERM -- "-$web_pid" 2>/dev/null || kill -TERM "$web_pid" 2>/dev/null || true
     for _ in $(seq 1 20); do
       (exec 3<>"/dev/tcp/127.0.0.1/$web_port") 2>/dev/null || break
       sleep 0.25
@@ -90,7 +91,7 @@ echo "==> state: $state"
 # Fail fast when something already listens on a port this stack wants — in practice an earlier
 # dev-stack still running. Without this the new server dies on "address already in use" while the
 # readiness probes below are answered by the stale process, so the script prints its banner and
-# quits moments later via `wait -n` with no explanation; and if only one port is taken, the specs
+# quits moments later with no explanation; and if only one port is taken, the specs
 # silently run against a mix of old and new servers. The trap only ever kills our own children,
 # so whatever holds the port survives either way — it has to be stopped on its own terms.
 listener_pid() {
@@ -192,6 +193,10 @@ printf '<?php\ndefine(%s, %s);\n' "'CLARA_REPO_ROOT'" "'$state'" > "$state/repo-
 # slow request — a sign-in racing two unreachable directories, a streamed export — then holds back
 # the scripts of every other page, and specs fail on behaviour that simply had not loaded yet.
 # Production runs PHP-FPM with a pool of workers (INSTALL.md §10); this is the same shape.
+#
+# `set -m` around the launch puts the server and its workers in a process group of their own
+# (group id = web_pid, since env execs php), which is what cleanup() signals.
+set -m
 env APP_ENV=development \
   PHP_CLI_SERVER_WORKERS="${PHP_CLI_SERVER_WORKERS:-12}" \
   API_ADDR="127.0.0.1:$api_port" \
@@ -216,6 +221,7 @@ env APP_ENV=development \
     -S "127.0.0.1:$web_port" -t "$root/web/public" "$root/web/public/index.php" \
     > "$state/web.log" 2>&1 &
 web_pid=$!
+set +m
 
 printf '==> waiting for web/ on :%s ' "$web_port"
 for _ in $(seq 1 30); do
@@ -245,4 +251,8 @@ Ctrl-C stops both. Specs:
   CLARA_WEB_URL=http://127.0.0.1:$web_port npx playwright test --config "$root/e2e/playwright.config.ts"
 EOF
 
-wait -n "$api_pid" "$web_pid"
+# Return as soon as either server exits. `wait -n` would say this directly, but it needs bash 4.3
+# and macOS ships bash 3.2 as /usr/bin/env bash, so poll instead; the EXIT trap stops the other one.
+while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null; do
+  sleep 1
+done

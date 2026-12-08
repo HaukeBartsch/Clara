@@ -199,6 +199,12 @@ class API:
 
 # --- stress phases -----------------------------------------------------------
 
+# Every project this script creates carries this description (REQ-DB-059), so anyone
+# who finds one in the project list sees at once that it holds generated data.
+PROJECT_DESCRIPTION = ("Created by the CLARA stress test (stress/stress_api.py) for testing "
+                       "and monitoring only.\nAll records are randomly generated; do not use "
+                       "this project for study data.")
+
 LETTERS = string.ascii_lowercase
 ALNUM = string.ascii_lowercase + string.digits
 
@@ -504,7 +510,8 @@ def build_project(api, cfg, rnd, i, name, existing, xfer_slots):
     else:
         # Arm 1 and its first event "baseline" come with creation.
         created = api.admin("POST", "/api/v1/projects",
-                            {"project_name": name, "organization": "CLARA Stress"},
+                            {"project_name": name, "organization": "CLARA Stress",
+                             "description": PROJECT_DESCRIPTION},
                             want=(201,))
         project_id = created["id"]
         # Role-less membership of the acting administrator → full permissions;

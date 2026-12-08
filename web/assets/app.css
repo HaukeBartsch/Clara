@@ -28,6 +28,17 @@
   font-display: swap;
 }
 
+/* Geist Mono, Geist's monospace companion, served locally like Geist: one variable file
+ * covers weights 100-900. Used where characters must line up column for column. */
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/assets/vendor/fonts/geist-mono/GeistMono-VariableFont_wght.ttf") format("truetype-variations"),
+       url("/assets/vendor/fonts/geist-mono/GeistMono-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* One body font for every theme. Bootswatch themes arrive with their own
  * Google Fonts @import, which is stripped when they are vendored (REQ-TECH-027);
  * overriding the Bootstrap variable here means markup and typography stay
@@ -755,6 +766,24 @@ svg.counter.counter-blue {
   --fill-color-on: var(--bs-primary);
 }
 
+/* On a dark background the theme's primary reads dim beside the warning yellow and success green;
+   there "some data" — the counter and the single state dot alike — takes a brighter blue that
+   stays fully saturated. In sRGB a blue cannot be both lighter and as saturated as #0d6efd by
+   mixing in white (any white turns the blue paler), so the primary is mixed instead with #0a84ff,
+   a saturated azure with no red in it: #0b7ffe from the standard #0d6efd. A quarter of the
+   theme's primary stays in, so each theme keeps a trace of its own blue (REQ-UI-040). */
+[data-bs-theme=dark] {
+  --clara-state-blue-dark: color-mix(in srgb, var(--bs-primary) 25%, #0a84ff);
+}
+
+[data-bs-theme=dark] svg.counter.counter-blue {
+  --fill-color-on: var(--clara-state-blue-dark);
+}
+
+[data-bs-theme=dark] .clara-state-some_data {
+  background-color: var(--clara-state-blue-dark);
+}
+
 svg.counter.counter-yellow {
   --fill-color-off: var(--bs-warning-border-subtle);
   --fill-color-on: var(--bs-warning);
@@ -837,6 +866,22 @@ svg.counter {
    stripes every grid, which here would compete with the state colours of the markers. */
 .clara-record-status-grid .tabulator-row.tabulator-row-even {
   background-color: var(--bs-body-bg);
+}
+
+/* The vendored theme's hover grey (#ced4da) is close to the counter's grey off tiles, so on a light
+   theme a hovered row lost its "no data" markers; the hover takes the theme's lightest tint
+   instead. Dark themes keep Tabulator's own [data-bs-theme=dark] hover. */
+@media (hover: hover) and (pointer: fine) {
+  html:not([data-bs-theme=dark]) .clara-record-status-grid .tabulator-row.tabulator-selectable:hover {
+    background-color: var(--bs-tertiary-bg);
+  }
+}
+
+/* Record names usually carry digits ("P-0012"); a monospace face lines them up character for
+   character down the first column. Geist Mono, served locally, with Bootstrap's system monospace
+   stack behind it. The header cell keeps the body font. */
+.clara-record-status-grid .tabulator-cell.clara-record-id {
+  font-family: "Geist Mono", var(--bs-font-monospace);
 }
 
 /* In the dashboard's virtually rendered grid every row keeps one height: a repeating cell's
