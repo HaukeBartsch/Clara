@@ -18,12 +18,14 @@ import (
 )
 
 // registerQueries mounts the query surface of §4: the record-status dashboard
-// and its completeness count (§4.13, REQ-API-074/171), the audit log read (§4.15, REQ-API-077/078), and the
+// and its completeness count, per record and for the whole project (§4.13,
+// REQ-API-074/171/194), the audit log read (§4.15, REQ-API-077/078), and the
 // per-record history (§4.16, REQ-API-079…081). All three are read-only; no
 // endpoint here writes, updates, or deletes audit data (REQ-API-077).
 func (h *Handler) registerQueries(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/projects/{id}/record-status", h.recordStatus)
 	mux.HandleFunc("GET /api/v1/projects/{id}/record-completeness", h.recordCompleteness)
+	mux.HandleFunc("GET /api/v1/projects/{id}/completeness", h.projectCompleteness)
 	mux.HandleFunc("GET /api/v1/audit", h.listAudit)
 	mux.HandleFunc("GET /api/v1/audit/export", h.exportAudit)
 	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/history", h.recordHistory)

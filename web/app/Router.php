@@ -106,8 +106,10 @@ final class Router
         // data request gets the object rather than the redirect (REQ-UI-044).
         ['method' => 'GET', 'pattern' => '/projects/{id}', 'controller' => Controllers\ProjectController::class,
             'handler' => 'index', 'guard' => 'login', 'region' => 'project'],
+        // Overview's region is the entry's summary as one JSON body; streamed, it is the
+        // project's completeness count (REQ-UI-094), whose read grows with the project.
         ['method' => 'GET', 'pattern' => '/projects/{id}/overview', 'controller' => Controllers\ProjectController::class,
-            'handler' => 'overview', 'guard' => 'login'],
+            'handler' => 'overview', 'guard' => 'login', 'region' => 'project', 'streams' => true],
 
         // The mode card on Overview (§6.6, REQ-UI-033): is_admin only — a project's own
         // project_admin is refused by the API too (§4.21).

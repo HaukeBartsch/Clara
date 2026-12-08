@@ -1716,6 +1716,21 @@
         }
       }
     },
+    "/api/v1/projects/{id}/completeness": {
+      "get": {
+        "tags": ["Admin: Records"],
+        "operationId": "getProjectCompleteness",
+        "summary": "Project completeness count (REQ-API-194)",
+        "description": "The completeness of the whole project: the record counts of `record-completeness` (REQ-API-171) summed over every record the caller may see — a plain sum, so every counted field weighs the same whichever instrument holds it. The same access, record-visibility (REQ-AUTH-045) and arm rules apply, and with them that read's counting: the instruments mapped to each event, instrument- and field-level branching, and only the events where a record holds a value of a counted field — an event not reached yet adds nothing. Assigned completion states (`unverified`, `finished`) are not read. `records` is how many visible records were summed, those without values included (each adds 0/0). The response MUST NOT contain field values; the read writes no audit entry. `Accept: application/x-ndjson` answers a running total per chunk of records (REQ-API-172) and a final line carrying `\"end\":true` with the total; a stream without that line was cut short. Any other request receives the total as one object.",
+        "parameters": [ { "$ref": "#/components/parameters/ProjectId" } ],
+        "responses": {
+          "200": { "description": "The project's completeness count.", "content": { "application/x-ndjson": { "schema": { "type": "string" }, "example": "{\"records\":1000,\"filled\":20511,\"visible\":31200}\n{\"records\":1342,\"filled\":27930,\"visible\":41877}\n{\"end\":true,\"records\":1342,\"filled\":27930,\"visible\":41877}\n" }, "application/json": { "schema": { "type": "object", "required": ["records", "filled", "visible"], "properties": { "records": { "type": "integer", "description": "Visible records summed." }, "filled": { "type": "integer", "description": "Counted, shown fields holding a value." }, "visible": { "type": "integer", "description": "Counted fields branching shows; 0 means nothing to fill." } } }, "example": { "records": 1342, "filled": 27930, "visible": 41877 } } } },
+          "401": { "$ref": "#/components/responses/UnauthorizedServiceToken" },
+          "403": { "$ref": "#/components/responses/AdminForbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
     "/api/v1/projects/{id}/records/{record}/events/{event}/instruments/{iid}/completion": {
       "put": {
         "tags": ["Admin: Records"],

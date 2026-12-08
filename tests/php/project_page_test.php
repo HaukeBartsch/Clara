@@ -362,3 +362,61 @@ describe('project page panel rules (§6.1, REQ-UI-003/017)', function (): void {
         assert_same('record_status', $definitions[3]['key']);
     });
 });
+
+describe('project completeness on Overview (§6.1, REQ-UI-094)', function (): void {
+    /** Queues the API's streamed completeness read ahead of every prefix that would match it. */
+    $queueCount = static function (string $body, int $status = 200): void {
+        $GLOBALS['api_routes']['/api/v1/projects/3/completeness'] = [['status' => $status, 'body' => $body,
+            'headers' => ['Content-Type' => $status === 200 ? 'application/x-ndjson' : 'application/json']]];
+    };
+
+    it('renders the completeness tile for a member who may read data, without reading the count', function (): void {
+        sign_in();
+        queue_project_home();
+
+        $body = router_for(http_request('GET', '/projects/3/overview', browser_headers()))->dispatch()->body();
+
+        assert_contains('data-clara-completeness="/projects/3/overview"', $body);
+        assert_contains('/assets/js/overview.js', $body);
+        assert_same(0, api_calls_to('/completeness'), 'the page never waits for the count');
+    });
+
+    it('leaves the tile out for a member without data access', function (): void {
+        sign_in();
+        queue_project_home(project_home_detail(['permissions' => ['project_admin' => true,
+            'arms' => [['arm_num' => 1, 'data_access_level' => 'no_access', 'export_level' => 'export_none']]]]));
+
+        $body = router_for(http_request('GET', '/projects/3/overview', browser_headers()))->dispatch()->body();
+
+        assert_true(!str_contains($body, 'data-clara-completeness'), 'no tile without data access');
+    });
+
+    it('relays the streamed count reduced to its numbers, end line included', function () use ($queueCount): void {
+        sign_in();
+        $queueCount('{"records":1000,"filled":10,"visible":20,"extra":"x"}' . "\n"
+            . '{"end":true,"records":1500,"filled":15,"visible":40}' . "\n");
+        queue_project_home();
+
+        $response = router_for(http_request('GET', '/projects/3/overview',
+            ['accept' => 'application/x-ndjson'] + browser_headers()))->dispatch();
+        assert_true($response->isStream(), 'the region streams');
+        $sink = new RecordingSink();
+        $response->sendTo($sink);
+
+        assert_same(200, $sink->status);
+        assert_same('{"records":1000,"filled":10,"visible":20}' . "\n"
+            . '{"end":true,"records":1500,"filled":15,"visible":40}' . "\n", implode('', $sink->chunks));
+    });
+
+    it('refuses the count to a member without data access before reading it', function (): void {
+        sign_in();
+        queue_project_home(project_home_detail(['permissions' => ['project_admin' => true,
+            'arms' => [['arm_num' => 1, 'data_access_level' => 'no_access', 'export_level' => 'export_none']]]]));
+
+        $response = router_for(http_request('GET', '/projects/3/overview',
+            ['accept' => 'application/x-ndjson'] + browser_headers()))->dispatch();
+
+        assert_same(403, $response->status());
+        assert_same(0, api_calls_to('/completeness'));
+    });
+});

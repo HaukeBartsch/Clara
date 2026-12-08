@@ -52,8 +52,11 @@ $labels = [
     <p class="mb-4 clara-project-description"><?= View::e($metadata['description']) ?></p>
 <?php endif; ?>
 
-<!-- Summary (REQ-UI-017): the three counts, from the one detail read this page makes. -->
-<div class="row row-cols-1 row-cols-sm-3 g-2 mb-4 clara-summary">
+<!-- Summary (REQ-UI-017): the three counts, from the one detail read this page makes, and for a
+     member who may read data the project's completeness (REQ-UI-094), which overview.js fills in
+     from this route's streamed region once the page is there. -->
+<?php $completenessUrl = $completenessUrl ?? null; ?>
+<div class="row row-cols-1 <?= $completenessUrl !== null ? 'row-cols-sm-2 row-cols-lg-4' : 'row-cols-sm-3' ?> g-2 mb-4 clara-summary">
     <?php foreach ([
         ['key' => 'records', 'labelKey' => 'project.summary.records'],
         ['key' => 'instruments', 'labelKey' => 'project.summary.instruments'],
@@ -66,6 +69,16 @@ $labels = [
             </div>
         </div>
     <?php endforeach; ?>
+    <?php if ($completenessUrl !== null): ?>
+        <div class="col">
+            <div class="border rounded p-2 h-100 clara-completeness" data-clara-completeness="<?= View::e($completenessUrl) ?>"
+                 aria-live="polite">
+                <div class="text-body-secondary small"><?= View::e($view->t('project.summary.completeness')) ?></div>
+                <div class="fs-4 clara-completeness-value">–</div>
+                <div class="small text-body-secondary clara-completeness-detail"><?= View::e($view->t('project.completeness.counting', ['records' => '0'])) ?></div>
+            </div>
+        </div>
+    <?php endif; ?>
 </div>
 
 <h2 class="h6 mb-2"><?= View::e($view->t('project.metadata')) ?></h2>

@@ -24,6 +24,8 @@ use Clara\Navigation;
 use Clara\Permissions;
 use Clara\Response;
 use Clara\Session;
+use Clara\SessionRevoked;
+use Clara\StreamSink;
 
 final class ProjectController extends ProjectPageController
 {
@@ -60,6 +62,12 @@ final class ProjectController extends ProjectPageController
             'projectId' => $projectId,
             'metadata' => $this->metadata($detail),
             'summary' => $this->summary($detail),
+            // The project's completeness tile (REQ-UI-094): only for a member who may read
+            // data — the read it relays asks what the Record Status Dashboard asks — and
+            // filled in by overview.js from this route's streamed region, so the page never
+            // waits for a count that grows with the project.
+            'completenessUrl' => Permissions::fromProjectDetail($detail)->anyArmReachesData(Permissions::dataRank('read_only'))
+                ? '/projects/' . $projectId . '/overview' : null,
             // The mode badge beside the project name (§6.6, REQ-UI-033); '' omits it.
             'mode' => $mode,
             // The mode card (§6.6, REQ-UI-033): is_admin only — a project's own project_admin
@@ -92,9 +100,90 @@ final class ProjectController extends ProjectPageController
             ],
         ], [
             'titleKey' => '',
-            'scripts' => ['/assets/app.js', '/assets/js/admin.js'],
-            'jsKeys' => ['admin.confirm.title', 'action.cancel', 'admin.confirm.ok', 'tfa.copied'],
+            'scripts' => ['/assets/app.js', '/assets/js/admin.js', '/assets/js/overview.js'],
+            'jsKeys' => ['admin.confirm.title', 'action.cancel', 'admin.confirm.ok', 'tfa.copied',
+                'project.completeness.counting', 'project.completeness.count',
+                'project.completeness.none', 'project.completeness.failed'],
         ]);
+    }
+
+    /**
+     * The Overview's region as newline-delimited JSON (REQ-UI-094): the project's completeness
+     * count, `GET /api/v1/projects/{id}/completeness` (REQ-API-194), relayed line by line — the
+     * running totals and then the end line, each reduced to its counts. Gated like the
+     * Record Status Dashboard's region (data access ≥ read_only on some arm) before anything
+     * is sent, so a refusal is the region's JSON error; the transfer has no overall limit, only
+     * the stalled-transfer one of the transport, as the dashboard's read (REQ-UI-074).
+     */
+    public function stream(): Response
+    {
+        $detail = $this->projectDetail();
+        if (!Permissions::fromProjectDetail($detail)->anyArmReachesData(Permissions::dataRank('read_only'))) {
+            throw new ApiException('forbidden', '', 403);
+        }
+        $path = '/api/v1/projects/' . $this->projectIdOf($detail) . '/completeness';
+
+        return Response::stream(function (StreamSink $sink) use ($path): void {
+            $tail = '';
+            try {
+                $this->api->stream($path, [],
+                    static function () use ($sink): void {
+                        Session::close(); // the user's other pages must not wait on the lock
+                        if (function_exists('set_time_limit')) {
+                            set_time_limit(0);
+                        }
+                        $sink->begin(200, [
+                            'Content-Type' => 'application/x-ndjson; charset=UTF-8',
+                            'Cache-Control' => 'no-store',
+                            'X-Accel-Buffering' => 'no',
+                        ]);
+                    },
+                    static function (string $chunk) use ($sink, &$tail): void {
+                        $lines = explode("\n", $tail . $chunk);
+                        $tail = (string) array_pop($lines);
+                        $out = '';
+                        foreach ($lines as $line) {
+                            $out .= self::completenessLine($line);
+                        }
+                        if ($out !== '') {
+                            $sink->write($out);
+                        }
+                    },
+                    'application/x-ndjson'
+                );
+            } catch (ApiException $e) {
+                $error = Response::apiError($e->code(), $this->apiFailureMessage($e), $e->status(), $this->request->ref());
+                $sink->begin($error->status(), $error->headers());
+                $sink->write($error->body());
+            } catch (SessionRevoked) {
+                Session::flash('warning', $this->i18n->t('session.ended.revoked'));
+                $error = Response::apiError('forbidden', $this->i18n->t('error.forbidden'), 403);
+                $sink->begin($error->status(), $error->headers());
+                $sink->write($error->body());
+            }
+        });
+    }
+
+    /**
+     * One line of the API's completeness stream as the region relays it: the three counts, and
+     * `end` on the last line. A line that does not decode is dropped; a stream that loses its
+     * end line is a failed count to the client, never a complete one.
+     */
+    private static function completenessLine(string $line): string
+    {
+        $item = json_decode($line, true);
+        if (!is_array($item)) {
+            return '';
+        }
+        $out = [];
+        if (($item['end'] ?? false) === true) {
+            $out['end'] = true;
+        }
+        foreach (['records', 'filled', 'visible'] as $key) {
+            $out[$key] = is_int($item[$key] ?? null) ? $item[$key] : 0;
+        }
+
+        return json_encode($out) . "\n";
     }
 
     /**

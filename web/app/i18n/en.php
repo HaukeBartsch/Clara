@@ -924,6 +924,11 @@ return [
     'project.summary.records' => 'Records',
     'project.summary.instruments' => 'Instruments',
     'project.summary.fields' => 'Fields',
+    'project.summary.completeness' => 'Completeness',
+    'project.completeness.counting' => 'Counting… {records} records so far',
+    'project.completeness.count' => '{filled} of {visible} fields filled in {records} records',
+    'project.completeness.none' => 'No data entered yet',
+    'project.completeness.failed' => 'The completeness could not be counted.',
     'project.metadata' => 'Project details',
     // The project-mode badge (§6.6, REQ-UI-033, GD-20).
     'project.mode.development' => 'Development',
