@@ -167,9 +167,16 @@ final class SsoController extends Controller
             return Response::redirect($this->afterLogout($client));
         }
 
-        return $this->standalone('sso/logout', [
+        // Named after the client that sent the user here, like its sign-in pages (REQ-UI-095):
+        // brand line, tab title and heading. An unknown client keeps CLARA's name.
+        $clientName = $client['name'] ?? '';
+        $named = $clientName !== ''
+            ? ['brandName' => $clientName, 'pageTitle' => $this->i18n->t('sso.logout.submit')]
+            : [];
+
+        return $this->standalone('sso/logout', $named + [
             'client_id' => $client['id'] ?? '',
-            'client_name' => $client['name'] ?? '',
+            'client_name' => $clientName,
             'stay_href' => $client !== null && $client['logout_uri'] !== '' ? $client['logout_uri'] : '/',
         ], ['titleKey' => 'sso.logout.title']);
     }

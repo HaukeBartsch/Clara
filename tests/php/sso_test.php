@@ -407,7 +407,12 @@ describe('signing out (REQ-AUTH-094)', function (): void {
         $response = router_for(http_request('GET', '/sso/logout', browser_headers(), [], ['client_id' => 'fiona']), sso_config())->dispatch();
 
         assert_same(200, $response->status());
-        assert_contains('Fiona asked to sign you out', $response->body());
+        assert_contains('<h1 class="h4 mb-1">Sign out of Fiona?</h1>', $response->body());
+        assert_contains('<div class="clara-brand mb-3">Fiona</div>', $response->body());
+        assert_contains('<title>Sign out · Fiona</title>', $response->body());
+        assert_contains('Signing out of Fiona also signs you out of CLARA', $response->body());
+        assert_contains('">Cancel</a>', $response->body());
+        assert_true(!str_contains($response->body(), 'Sign out of CLARA'));
         assert_contains('action="/sso/logout"', $response->body());
         assert_contains('name="csrf_token"', $response->body());
         assert_contains('href="' . SSO_LOGOUT . '"', $response->body());

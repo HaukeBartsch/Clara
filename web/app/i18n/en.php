@@ -1048,7 +1048,10 @@ return [
     'leave.continue' => 'Continue',
     'sso.logout.title' => 'Sign out of CLARA?',
     'sso.logout.body' => 'Signing out of CLARA also signs you out of every application you signed in to through CLARA.',
-    'sso.logout.body_client' => '{client} asked to sign you out. Signing out of CLARA also signs you out of every application you signed in to through CLARA.',
+    // A client's sign-out link names the client (REQ-UI-095); the body still says what
+    // else ends with it, so nobody is surprised to be signed out elsewhere (REQ-UI-083).
+    'sso.logout.title_client' => 'Sign out of {client}?',
+    'sso.logout.body_client' => 'Signing out of {client} also signs you out of CLARA and of every other application you signed in to through CLARA.',
     'sso.logout.submit' => 'Sign out',
     'sso.logout.stay' => 'Stay signed in to CLARA',
     'password_reset.back_to_login' => 'Return to sign in',

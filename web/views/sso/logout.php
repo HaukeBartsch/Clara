@@ -13,7 +13,9 @@ use Clara\View;
 
 $client_name = $client_name ?? '';
 ?>
-<h1 class="h4 mb-1"><?= View::e($view->t('sso.logout.title')) ?></h1>
+<h1 class="h4 mb-1"><?= View::e($client_name !== ''
+    ? $view->t('sso.logout.title_client', ['client' => $client_name])
+    : $view->t('sso.logout.title')) ?></h1>
 <p class="text-body-secondary small mb-3">
     <?= View::e($client_name !== ''
         ? $view->t('sso.logout.body_client', ['client' => $client_name])
@@ -27,5 +29,7 @@ $client_name = $client_name ?? '';
 </form>
 
 <p class="text-center mt-3 mb-0">
-    <a class="small" href="<?= View::e($stay_href ?? '/') ?>"><?= View::e($view->t('sso.logout.stay')) ?></a>
+    <a class="small" href="<?= View::e($stay_href ?? '/') ?>"><?= View::e($client_name !== ''
+        ? $view->t('action.cancel')
+        : $view->t('sso.logout.stay')) ?></a>
 </p>

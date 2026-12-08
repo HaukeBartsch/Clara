@@ -24,7 +24,7 @@ function h( $s ) {
 }
 
 $message = "";   // shown on the page (already HTML-escaped)
-$title = "Sign in with CLARA";
+$title = "Sign in to FIONA";
 $show_retry = false;
 $show_clara_signout = false;
 $return_url = clara_sso_safe_return($_GET['url'] ?? "/index.php");
@@ -143,13 +143,13 @@ if (!clara_sso_enabled()) {
       <p><?php echo $message; ?></p>
       <p>
 <?php if ($show_retry && clara_sso_enabled()): ?>
-        <a class="btn btn-primary" href="<?php echo h($retry_href); ?>">Sign in with CLARA</a>
+        <a class="btn btn-primary" href="<?php echo h($retry_href); ?>">Sign in</a>
 <?php endif; ?>
 <?php if ($show_clara_signout): ?>
-        <a class="btn" href="<?php echo h(clara_sso_signout_url()); ?>">Sign out of CLARA</a>
+        <a class="btn" href="<?php echo h(clara_sso_signout_url()); ?>">Sign out</a>
 <?php endif; ?>
       </p>
-      <p><a href="login.php?url=<?php echo h(rawurlencode($return_url)); ?>">Sign in with a FIONA password instead</a></p>
+      <p><a href="login.php?url=<?php echo h(rawurlencode($return_url)); ?>">Sign in to a local FIONA account</a></p>
     </div>
    </div>
   </div>
