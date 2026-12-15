@@ -211,6 +211,15 @@ CREATE TABLE IF NOT EXISTS project_deletions (   -- REQ-DB-060 (REQ-EXP-055); mi
     values_deleted  INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS project_purges (      -- REQ-DB-061 (REQ-EXP-056); migration 0029
+    project_id      INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    requested_by    INTEGER,                    -- users.id of the requesting administrator; no foreign key
+    requested_email VARCHAR(255) NOT NULL,
+    requested_at    DATETIME NOT NULL,          -- UTC
+    records_deleted INTEGER NOT NULL DEFAULT 0, -- running counts, raised in each batch's transaction
+    values_deleted  INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS oidc_logout_jtis (    -- REQ-DB-057 (REQ-AUTH-098, Sequence L); migration 0024
     key_hash    CHAR(64) PRIMARY KEY,           -- SHA-256 hex of issuer || 0x00 || jti
     expires_at  DATETIME NOT NULL,              -- UTC; the token's iat + 10 min + 120 s skew
@@ -572,6 +581,7 @@ Reference scale (REQ-DB-025): 100 projects × 10,000 records × 200 fields × 10
 | sign-in for registered applications (owner request 2026-11-02, Sequence K) | `sso_grants` (§4, REQ-DB-054, migration 0022): hashed code, grant and sign-in id per authorization, deleted with the account |
 | starred projects (owner request 2026-11-03, REQ-UI-087) | `project_stars` (§4, REQ-DB-056, migration `0023_project_stars.sql` for both dialects): one row per starred (user, project), deleted with either |
 | project deletion in the background (owner decision 2026-12-15, REQ-EXP-055) | `project_deletions` (§4, REQ-DB-060, migration `0028_project_deletions.sql` for both dialects): one row per pending deletion, holding the name, mode, requester and running counts; removed with the `projects` row |
+| end provision `delete` in the background (owner decision 2026-12-15, REQ-EXP-056) | `project_purges` (§4, REQ-DB-061, migration `0029_project_purges.sql` for both dialects): one row per pending removal of a project's record data, holding the requester and running counts; removed when the removal completes or with the `projects` row. The batches are those of a project deletion (§4, "Deleting a project") |
 | single sign-out replay protection (owner instruction 2026-11-06, REQ-AUTH-098) | `oidc_logout_jtis` (§4, REQ-DB-057, migration `0024_oidc_logout_jtis.sql` for both dialects): a rolling window of accepted logout-token ids, pruned on insert |
 | organization outside the offered list (owner decision 2026-11-13) | `projects.organization` becomes unbounded text (§4, DEV-DB-20, migration `0025_organization_text.sql` for both dialects — MariaDB widens `VARCHAR(16)` to `TEXT`, SQLite already stores `TEXT`); the API stores the value as given |
 | preferred region (master spec "Organization by hospital regions") | `users.preferred_region` / `automatic_region` / `automatic_region_source` and `provider_role_regions` (§4, REQ-DB-052/053, migration `0020_preferred_region.sql` for both dialects); derivation and placeholder rules in `Authentication_Authorization_Design.md` §2.12 and `API_Endpoints_Design.md` §4.6 |

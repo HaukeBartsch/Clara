@@ -42,6 +42,7 @@ var wantFiles = []string{
 	"0026_username.sql",
 	"0027_project_description.sql",
 	"0028_project_deletions.sql",
+	"0029_project_purges.sql",
 }
 
 var dialects = []string{"sqlite", "mariadb"}

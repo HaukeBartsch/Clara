@@ -262,6 +262,8 @@ final class ProjectController extends ProjectPageController
      * POST /projects/{id}/overview?action=end_provision — `POST …/end-provision` (is_admin,
      * BR-009). Only the two provisions reach the API; anything else is refused here (§6.5).
      * The API's 409 for a second execution is shown per §3.4 like every other refusal.
+     * `anonymize` answers 200 with what it changed; `delete` answers 202 and removes the data
+     * in the background, which is unavailable until then (REQ-EXP-056).
      */
     public function endProvision(): Response
     {
@@ -283,7 +285,14 @@ final class ProjectController extends ProjectPageController
             return $back;
         }
 
-        $this->flashSuccess($this->i18n->t('endproject.provision_done.' . $provision, [
+        if ($provision === 'delete') {
+            $this->flashSuccess($this->i18n->t('endproject.provision_deleting', [
+                'records' => (string) (int) ($answer['records'] ?? 0),
+            ]));
+
+            return $back;
+        }
+        $this->flashSuccess($this->i18n->t('endproject.provision_done.anonymize', [
             'records' => (string) (int) ($answer['records_affected'] ?? 0),
             'values' => (string) (int) ($answer['values_affected'] ?? 0),
         ]));

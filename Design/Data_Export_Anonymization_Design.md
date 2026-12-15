@@ -173,13 +173,19 @@ The provision (delete or anonymize) is **not** system state (GD-17, REQ-DB-006/0
 |---|------|
 | body | `{ \"provision\": \"delete\" \\| \"anonymize\" }`; any other value → 400 |
 | gating | `is_admin` — destroying or irrevocably anonymizing clinical data exceeds `project_admin` (\"modify project structure and metadata\", REQ-AUTH-018); 403 otherwise |
-| one-shot | a second execution for the same project → 409; the idempotency state is the `project_ended` audit event of §8 |
-| atomicity | the audit row and the data change are written by the same-transaction writer (`Technology_Stack_Design.md` §4) — no partial state on failure |
-| result | 200 with `{ \"provision\", \"records_affected\", \"values_affected\" }` |
+| one-shot | a second execution for the same project → 409; the idempotency state is the `project_ended` audit event of §8 or a pending `delete` (`project_purges` row, §7.3) |
+| atomicity | `anonymize`: the audit row and the data change are written by the same-transaction writer (`Technology_Stack_Design.md` §4) — no partial state on failure. `delete`: the request, each batch, and the completion are each one transaction (§7.3, REQ-EXP-056); the data is unavailable while it is partly removed |
+| result | `anonymize`: 200 with `{ \"provision\", \"records_affected\", \"values_affected\" }`. `delete`: 202 with `{ \"provision\": \"delete\", \"status\": \"deleting\", \"records\" }` — `records` counts the project's `record_entities` rows at the request; the removed counts arrive in `project_ended` |
 
 ### 7.3 `provision=delete`
 
-Removes the project's stored record data: all EAV rows of the `data` table, `record_entities`, `survey_links`, `anon_offsets`, and the completion assignments in `instrument_completion` — every data-plane table keyed by `project_id` (`Database_Schema_Design.md` §6–§8). A completion row outliving its record would reappear on a later record given the same id. Kept: project metadata, structure (arms, events, instruments, fields, mapping), roles/memberships/tokens, and the audit trail — the project remains administrable and the action itself is auditable. The action reports `records_affected` (the project's `record_entities` rows) and `values_affected` (the `data` rows removed).
+Removes the project's stored record data: all EAV rows of the `data` table, `record_entities`, `survey_links`, `anon_offsets`, and the completion assignments in `instrument_completion` — every data-plane table keyed by `project_id` (`Database_Schema_Design.md` §6–§8). A completion row outliving its record would reappear on a later record given the same id. Kept: project metadata, structure (arms, events, instruments, fields, mapping), roles/memberships/tokens, and the audit trail — the project remains administrable and the action itself is auditable. The removal reports `records_affected` (the project's `record_entities` rows) and `values_affected` (the `data` rows removed) in its `project_ended` entry.
+
+**In the background** (REQ-EXP-056, for the reason given in §7.5). The request commits, in one transaction, a `project_purges` row (`Database_Schema_Design.md` §4, REQ-DB-061) and the `project_end_started` audit row (§8, REQ-AUD-041), and answers 202. The Go API's deleter then removes the data with the batches of §7.5 — each one transaction over a few records, adding what it removed to the row's counts — and completes with one transaction that deletes what the batches did not reach (the statement above), deletes the `project_purges` row and writes `project_ended` with the summed counts and the requesting administrator. A pending removal resumes when the API restarts.
+
+**Data unavailable meanwhile.** The project stays administrable, but while its `project_purges` row exists its record data answers 409 `conflict` instead of showing or taking a partly removed set: on the data API `content=record` (export, import, delete), `generateNextRecordName` and every survey-link call; a transfer naming the project as its target; and on the administration API `GET …/export`, `GET …/export/odm` with `odm_content=project_and_data`, `GET …/completeness`, `GET …/record-completeness`, `GET …/record-status` and every route under `…/records/{record}/`. A record written partway would otherwise be removed by a later batch, and an export would look complete without being so.
+
+**Deleted meanwhile.** A project deletion (§7.5) of a project with a pending removal takes it over: the deletion's batches remove the same rows, the `projects` row's cascade takes the `project_purges` row, and the trail closes with `project_deleted` — no `project_ended` follows.
 
 ### 7.4 `provision=anonymize` (in-place)
 

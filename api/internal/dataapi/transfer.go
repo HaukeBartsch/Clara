@@ -137,6 +137,15 @@ func (h *Handler) resolveTransfer(ctx context.Context, config string) (*transfer
 	if proj == nil {
 		return nil, &TransferConfigError{Msg: "no project named '" + name + "'", ProjectMissing: true}
 	}
+	// A target whose record data the delete end provision is removing takes no
+	// record until the removal completes (REQ-EXP-056).
+	purging, err := h.Store.ProjectDataPurging(ctx, proj.ID)
+	if err != nil {
+		return nil, err
+	}
+	if purging {
+		return nil, &TransferConfigError{Msg: "the target project '" + name + "' is having its record data deleted by the end-of-project provision"}
+	}
 	d, err := h.loadDict(ctx, proj.ID)
 	if err != nil {
 		return nil, err

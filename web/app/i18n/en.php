@@ -1145,7 +1145,7 @@ return [
     'endproject.provision.anonymize_help' => 'Rewrites the stored values by the de-identified export rules: identifiers cleared, personal fields hashed, unapproved free text removed, dates shifted. Every later read and export returns the anonymized values.',
     'endproject.provision_submit' => 'Execute end provision',
     'endproject.provision_invalid' => 'Choose whether to delete or to anonymize the record data — nothing was changed.',
-    'endproject.provision_done.delete' => 'End provision executed: the record data was deleted ({records} records, {values} values).',
+    'endproject.provision_deleting' => 'End provision executed: the record data ({records} records) is being deleted in the background. Until that is done, the project\'s records and exports are unavailable.',
     'endproject.provision_done.anonymize' => 'End provision executed: the record data was anonymized ({records} records, {values} values rewritten).',
     'endproject.delete_title' => 'Delete project',
     'endproject.delete_warning' => 'Deleting removes the project with its structure, its members and their tokens, and every record. Only the audit trail remains. There is no way to get the project back from CLARA.',

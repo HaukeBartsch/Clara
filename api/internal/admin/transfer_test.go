@@ -1099,3 +1099,21 @@ func TestTransferRunEntryFilters(t *testing.T) {
 		t.Error("run at an unreadable arm was served")
 	}
 }
+
+// TestTransferIntoPurgingTarget: a target whose record data the delete end
+// provision is removing takes no record until the removal is done (REQ-EXP-056).
+func TestTransferIntoPurgingTarget(t *testing.T) {
+	e, f := newTransferFixture(t)
+	e.mustCreateTransferField(t, f, "xfer", xferConfig)
+	if _, err := e.Store.DB.Exec(`INSERT INTO project_purges (project_id, requested_email, requested_at)
+		VALUES (?, 'admin@example.org', '2026-12-15 00:00:00')`, f.tgt); err != nil {
+		t.Fatalf("seed pending removal: %v", err)
+	}
+	rec := e.do("POST", f.execPath("R1")+"?event=baseline_arm_1&instrument=intake&field=xfer", nil, f.mem)
+	if rec.Code < 400 || !strings.Contains(rec.Body.String(), "end-of-project provision") {
+		t.Fatalf("transfer into a purging target = %d %s, want a refusal naming the provision", rec.Code, rec.Body.String())
+	}
+	if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM record_entities WHERE project_id = ?`, f.tgt); n != 0 {
+		t.Errorf("target records = %d, want none written", n)
+	}
+}

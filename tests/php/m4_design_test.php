@@ -815,6 +815,18 @@ describe('End of project card (§6.5, REQ-UI-084)', function (): void {
         assert_same('End provision executed: the record data was anonymized (2 records, 12 values rewritten).', $_SESSION['_flash'][0]['text']);
     });
 
+    it('reports a delete as running in the background', function (): void {
+        sign_in(['is_admin' => 1]);
+        api_route('/api/v1/projects/3/end-provision', ['provision' => 'delete', 'status' => 'deleting', 'records' => 42], 202);
+
+        $response = m4_post('/projects/3/overview', ['provision' => 'delete'], 'end_provision');
+
+        assert_same(['provision' => 'delete'], m4_body('POST', '/end-provision'));
+        assert_same('/projects/3/overview', $response->headers()['Location']);
+        assert_same('success', $_SESSION['_flash'][0]['level']);
+        assert_same('End provision executed: the record data (42 records) is being deleted in the background. Until that is done, the project\'s records and exports are unavailable.', $_SESSION['_flash'][0]['text']);
+    });
+
     it('shows the conflict of a second execution', function (): void {
         sign_in(['is_admin' => 1]);
         api_route('/api/v1/projects/3/end-provision', ['error' => 'conflict',

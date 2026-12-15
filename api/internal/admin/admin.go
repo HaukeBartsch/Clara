@@ -189,6 +189,30 @@ func decodeBody(r *http.Request, v any) error {
 }
 
 // pathID parses a numeric path parameter (ServeMux r.PathValue).
+// dataPurgingMessage is the 409 a project's record data answers while the delete
+// end provision removes it (REQ-EXP-056, Data_Export_Anonymization_Design.md §7.3).
+const dataPurgingMessage = "the project's record data is being deleted by the end-of-project provision; it is unavailable until the deletion completes"
+
+// dataAvailable wraps a route that reads or writes a project's record data: while
+// the delete end provision is removing that data in the background, the route
+// answers 409 instead of showing or changing a partly removed set (REQ-EXP-056).
+func (h *Handler) dataAvailable(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := pathID(r, "id"); ok {
+			purging, err := h.Store.ProjectDataPurging(r.Context(), id)
+			if err != nil {
+				errInternal(w)
+				return
+			}
+			if purging {
+				errConflict(w, dataPurgingMessage)
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
 func pathID(r *http.Request, name string) (int64, bool) {
 	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	return n, err == nil && n > 0

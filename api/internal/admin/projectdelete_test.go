@@ -322,8 +322,11 @@ func TestDeleteProjectIDNotReused(t *testing.T) {
 	admin := f.e.mustAdmin("admin@example.org")
 	path := "/api/v1/projects/" + itoa(f.pid)
 
-	if rec := f.e.do(http.MethodPost, path+"/end-provision", map[string]string{"provision": "delete"}, admin); rec.Code != http.StatusOK {
+	if rec := f.e.do(http.MethodPost, path+"/end-provision", map[string]string{"provision": "delete"}, admin); rec.Code != http.StatusAccepted {
 		t.Fatalf("end provision = %d %s", rec.Code, rec.Body.String())
+	}
+	if err := f.e.Handler.Deleter.RunPending(context.Background()); err != nil {
+		t.Fatalf("RunPending: %v", err)
 	}
 	if rec := f.e.do(http.MethodDelete, path, nil, admin); rec.Code != http.StatusAccepted {
 		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
@@ -341,8 +344,8 @@ func TestDeleteProjectIDNotReused(t *testing.T) {
 	}
 	rec := f.e.do(http.MethodPost, "/api/v1/projects/"+itoa(next)+"/end-provision",
 		map[string]string{"provision": "delete"}, admin)
-	if rec.Code != http.StatusOK {
-		t.Errorf("end provision of the new project = %d %s, want 200 — not the deleted project's 409",
+	if rec.Code != http.StatusAccepted {
+		t.Errorf("end provision of the new project = %d %s, want 202 — not the deleted project's 409",
 			rec.Code, rec.Body.String())
 	}
 }

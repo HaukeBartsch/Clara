@@ -7,11 +7,14 @@ package admin
 // project_admin (§7.2, REQ-AUTH-018).
 //
 // The provision arrives in the request body — the system holds no provision of
-// its own (REQ-EXP-040, REQ-EXP-041). Execution is one-shot, atomic in one
-// transaction, and audited with the provision and its scope (REQ-EXP-042); it is
-// an explicit operator call, never a background job (REQ-EXP-043).
+// its own (REQ-EXP-040, REQ-EXP-041). Execution is one-shot and audited with the
+// provision and its scope (REQ-EXP-042); it is an explicit operator call, never
+// a job that starts by itself (REQ-EXP-043). anonymize runs in one transaction;
+// delete records the removal as pending, answers 202, and the ProjectDeleter
+// removes the data in batches and writes project_ended (REQ-EXP-056).
 
 import (
+	"database/sql"
 	"net/http"
 
 	"csms/api/internal/audit"
@@ -80,25 +83,25 @@ func (h *Handler) endProvision(w http.ResponseWriter, r *http.Request) {
 		errInternal(w)
 		return
 	}
-	if done > 0 {
+	// A delete still being carried out has executed too: project_ended follows
+	// only when its background removal completes (REQ-EXP-056).
+	pending, err := h.Store.ProjectPurgePendingTx(ctx, tx, projectID)
+	if err != nil {
+		errInternal(w)
+		return
+	}
+	if done > 0 || pending {
 		errConflict(w, "the end-of-project provision has already been executed for this project")
 		return
 	}
 
-	var records, values int64
-	switch body.Provision {
-	case "delete":
-		// §7.3: every data-plane table keyed by the project; metadata,
-		// structure, memberships and the audit trail are kept.
-		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM data WHERE project_id = ?`, projectID).Scan(&values); err != nil {
-			errInternal(w)
-			return
-		}
-		records, err = h.Store.PurgeProjectDataTx(ctx, tx, projectID)
-	default: // anonymize — the de-identified pipeline in place (§7.4)
-		records, values, err = h.Data.AnonymizeProjectTx(ctx, tx, projectID)
+	if body.Provision == "delete" {
+		h.startProvisionDelete(w, r, tx, u.ID, u.Email, projectID)
+		return
 	}
+
+	// anonymize — the de-identified pipeline in place (§7.4), one transaction.
+	records, values, err := h.Data.AnonymizeProjectTx(ctx, tx, projectID)
 	if err != nil {
 		errInternal(w)
 		return
@@ -126,5 +129,36 @@ func (h *Handler) endProvision(w http.ResponseWriter, r *http.Request) {
 		"provision":        body.Provision,
 		"records_affected": records,
 		"values_affected":  values,
+	})
+}
+
+// startProvisionDelete records the delete provision's removal as pending (§7.3,
+// REQ-EXP-056) in tx with its project_end_started entry (REQ-AUD-041), commits,
+// and answers 202: from here the project's record data answers 409 until the
+// ProjectDeleter has removed it and written project_ended.
+func (h *Handler) startProvisionDelete(w http.ResponseWriter, r *http.Request, tx *sql.Tx, userID int64, email string, projectID int64) {
+	ctx := r.Context()
+	records, err := h.Store.StartProjectPurgeTx(ctx, tx, projectID, userID, email)
+	if err != nil {
+		errInternal(w)
+		return
+	}
+	if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
+		EventType: audit.ProjectEndStarted, Source: audit.SourceUI,
+		UserID: userID, Email: email, ProjectID: projectID,
+		Details: map[string]any{"provision": "delete", "records": records},
+	}); err != nil {
+		errInternal(w)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		errInternal(w)
+		return
+	}
+	h.Deleter.Wake()
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"provision": "delete",
+		"status":    "deleting",
+		"records":   records,
 	})
 }

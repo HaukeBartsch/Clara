@@ -56,7 +56,7 @@ func (h *Handler) registerStructure(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/instruments/{iid}/fields/{fid}", h.deleteField)
 	mux.HandleFunc("POST /api/v1/projects/{id}/instruments/{iid}/fields/{fid}/move", h.moveField)
 
-	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/fields/{fid}/test", h.testField)
+	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/fields/{fid}/test", h.dataAvailable(h.testField))
 
 	mux.HandleFunc("GET /api/v1/projects/{id}/instrument-event-mapping", h.getMapping)
 	mux.HandleFunc("PUT /api/v1/projects/{id}/instrument-event-mapping", h.putMapping)

@@ -18,7 +18,7 @@ import (
 )
 
 func (h *Handler) registerExport(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/projects/{id}/export", h.exportProject)
+	mux.HandleFunc("GET /api/v1/projects/{id}/export", h.dataAvailable(h.exportProject))
 }
 
 func (h *Handler) exportProject(w http.ResponseWriter, r *http.Request) {

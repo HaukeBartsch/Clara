@@ -17,7 +17,7 @@ import (
 // queries of queries.go.
 
 func (h *Handler) registerRecordRead(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/read", h.recordRead)
+	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/read", h.dataAvailable(h.recordRead))
 }
 
 // recordReadDetails is the §3.9 payload: what the page displayed, never a value

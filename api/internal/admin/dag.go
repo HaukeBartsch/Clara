@@ -20,7 +20,7 @@ func (h *Handler) registerDAG(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/data-access-groups/{gid}", h.deleteDAG)
 	mux.HandleFunc("PUT /api/v1/projects/{id}/users/{uid}/data-access-groups", h.putMemberDAGs)
 	mux.HandleFunc("PUT /api/v1/projects/{id}/active-data-access-group", h.putActiveDAG)
-	mux.HandleFunc("PUT /api/v1/projects/{id}/records/{record}/data-access-group", h.putRecordDAG)
+	mux.HandleFunc("PUT /api/v1/projects/{id}/records/{record}/data-access-group", h.dataAvailable(h.putRecordDAG))
 }
 
 // --- GET / POST / DELETE /api/v1/projects/{id}/data-access-groups (§4.18) ---

@@ -1258,20 +1258,26 @@ Record scope and transformation are orthogonal (REQ-API-092, REQ-AUTH-045): the 
 **`POST /api/v1/projects/{id}/end-provision`** — `is_admin` (otherwise 403 `forbidden`). The semantics are normative in `Data_Export_Anonymization_Design.md` §7; the endpoint is registered here for the completeness of this surface:
 
 - Body: `{ "provision": "delete" | "anonymize" }`; any other value → 400 `invalid_request`.
-- One-shot: a second execution for the same project → 409 `conflict` — the idempotency state is the `project_ended` audit event (`Audit_Logging_Design.md` §3.3).
-- Atomicity: the audit row and the data change are written by the same-transaction writer; no partial state on failure (§7.2).
-- `provision=delete` — removes the project's stored record data (EAV rows, `record_entities`, `survey_links`, `anon_offsets`); project metadata, structure, roles/memberships/tokens, and the audit trail are kept (§7.3).
+- One-shot: a second execution for the same project → 409 `conflict` — the idempotency state is the `project_ended` audit event (`Audit_Logging_Design.md` §3.3) or a `delete` still pending.
+- Atomicity: for `anonymize` the audit row and the data change are written by the same-transaction writer; no partial state on failure (§7.2).
+- `provision=delete` — removes the project's stored record data (EAV rows, `record_entities`, `survey_links`, `anon_offsets`, `instrument_completion`); project metadata, structure, roles/memberships/tokens, and the audit trail are kept (§7.3). The call records the removal as pending with `project_end_started`, answers **202**, and the Go API removes the data in batches, writing `project_ended` when done (REQ-EXP-056). Until then the project's record data answers 409 `conflict` on the data API (`content=record`, `generateNextRecordName`, survey links, transfers into the project) and on the administration API's export, ODM export with data, completeness, record-status and `…/records/{record}/…` routes (`Data_Export_Anonymization_Design.md` §7.3).
 - `provision=anonymize` — applies the `export_de_identified` pipeline **in place** to the stored values; afterwards every read and export returns the anonymized form — irreversible (§7.4).
 
 200:
 
 ```json
-{ "provision": "delete", "records_affected": 42, "values_affected": 1287 }
+{ "provision": "anonymize", "records_affected": 42, "values_affected": 1287 }
 ```
 
-The counts report what the execution changed: `delete` counts the project's records (`record_entities` rows) and stored values removed; `anonymize` counts records with at least one rewritten value and the number of values rewritten — a value already in its target form stays untouched and counts neither (§7.4).
+202 (`delete`):
 
-Audit: `project_ended` with the provision and the affected counts (`Audit_Logging_Design.md` §3.3; `Data_Export_Anonymization_Design.md` §8).
+```json
+{ "provision": "delete", "status": "deleting", "records": 42 }
+```
+
+The counts report what the execution changed: `delete` counts the project's records (`record_entities` rows) and stored values removed, in its `project_ended` entry; `anonymize` counts records with at least one rewritten value and the number of values rewritten — a value already in its target form stays untouched and counts neither (§7.4).
+
+Audit: `project_ended` with the provision and the affected counts (`Audit_Logging_Design.md` §3.3; `Data_Export_Anonymization_Design.md` §8); a `delete` writes `project_end_started` with its record count at the request first.
 
 **`DELETE /api/v1/projects/{id}`** (REQ-API-187) — `is_admin` (otherwise 403 `forbidden`; a project's own `project_admin` is refused like every other non-administrator); unknown project → 404 `not_found`. No body. The rules are normative in `Data_Export_Anonymization_Design.md` §7.5:
 

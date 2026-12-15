@@ -147,6 +147,13 @@ var dataPlaneTables = []string{"survey_links", "anon_offsets", "instrument_compl
 // when no record is left — or when the project has no pending deletion, in which
 // case nothing is touched: this never deletes data of a project in use.
 func (s *Store) DeleteProjectBatch(ctx context.Context, projectID int64, limit int) (records, values int64, more bool, err error) {
+	return s.removeRecordBatch(ctx, "project_deletions", projectID, limit)
+}
+
+// removeRecordBatch is one batch of a pending removal: pending names the table
+// holding it (project_deletions or project_purges), whose row must exist and
+// receives the counts.
+func (s *Store) removeRecordBatch(ctx context.Context, pending string, projectID int64, limit int) (records, values int64, more bool, err error) {
 	if limit < 1 {
 		limit = 1
 	}
@@ -159,12 +166,12 @@ func (s *Store) DeleteProjectBatch(ctx context.Context, projectID int64, limit i
 	}
 	defer tx.Rollback()
 
-	var pending int
+	var rows int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM project_deletions WHERE project_id = ?`, projectID).Scan(&pending); err != nil {
+		`SELECT COUNT(*) FROM `+pending+` WHERE project_id = ?`, projectID).Scan(&rows); err != nil {
 		return 0, 0, false, err
 	}
-	if pending == 0 {
+	if rows == 0 {
 		return 0, 0, false, nil
 	}
 
@@ -207,7 +214,7 @@ func (s *Store) DeleteProjectBatch(ctx context.Context, projectID int64, limit i
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE project_deletions SET records_deleted = records_deleted + ?, values_deleted = values_deleted + ?
+		`UPDATE `+pending+` SET records_deleted = records_deleted + ?, values_deleted = values_deleted + ?
 		  WHERE project_id = ?`, records, values, projectID); err != nil {
 		return 0, 0, false, err
 	}
@@ -249,22 +256,12 @@ func (s *Store) FinishProjectDeletionTx(ctx context.Context, tx *sql.Tx, project
 	if err != nil || d == nil {
 		return nil, err
 	}
-	for _, table := range dataPlaneTables {
-		res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE project_id = ?`, projectID)
-		if err != nil {
-			return nil, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return nil, err
-		}
-		switch table {
-		case "data":
-			d.ValuesDeleted += n
-		case "record_entities":
-			d.RecordsDeleted += n
-		}
+	records, values, err := sweepDataPlaneTx(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
 	}
+	d.RecordsDeleted += records
+	d.ValuesDeleted += values
 	res, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, projectID)
 	if err != nil {
 		return nil, err
@@ -275,4 +272,141 @@ func (s *Store) FinishProjectDeletionTx(ctx context.Context, tx *sql.Tx, project
 		return nil, nil // cannot happen while the pending row's foreign key holds
 	}
 	return d, nil
+}
+
+// sweepDataPlaneTx deletes every data-plane row the project still has — what the
+// batches did not reach — and reports the record_entities and data rows removed.
+func sweepDataPlaneTx(ctx context.Context, tx *sql.Tx, projectID int64) (records, values int64, err error) {
+	for _, table := range dataPlaneTables {
+		res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE project_id = ?`, projectID)
+		if err != nil {
+			return 0, 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, err
+		}
+		switch table {
+		case "data":
+			values = n
+		case "record_entities":
+			records = n
+		}
+	}
+	return records, values, nil
+}
+
+// --- end provision delete in the background (REQ-EXP-056, REQ-DB-061) ---
+//
+// The same three steps for the delete provision, which keeps the project:
+// StartProjectPurgeTx records the removal as pending (the caller writes
+// project_end_started), PurgeProjectBatch removes a few records at a time, and
+// FinishProjectPurgeTx removes the rest and ends the pending state (the caller
+// writes project_ended). While pending, the project's record data is closed
+// (ProjectDataPurging).
+
+// ProjectPurge is one pending end-provision removal.
+type ProjectPurge struct {
+	ProjectID      int64
+	RequestedBy    int64 // 0 = unset
+	RequestedEmail string
+	RequestedAt    string
+	RecordsDeleted int64
+	ValuesDeleted  int64
+}
+
+// StartProjectPurgeTx records the delete provision's removal as pending inside
+// the caller's transaction and returns the project's record count at this moment.
+func (s *Store) StartProjectPurgeTx(ctx context.Context, tx *sql.Tx, projectID, userID int64, email string) (records int64, err error) {
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM record_entities WHERE project_id = ?`, projectID).Scan(&records); err != nil {
+		return 0, err
+	}
+	var by any
+	if userID != 0 {
+		by = userID
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO project_purges (project_id, requested_by, requested_email, requested_at) VALUES (?, ?, ?, ?)`,
+		projectID, by, email, nowUTC()); err != nil {
+		return 0, err
+	}
+	return records, nil
+}
+
+// ProjectPurgePendingTx reports, inside tx, whether the project's delete
+// provision is still being carried out — part of the one-shot state.
+func (s *Store) ProjectPurgePendingTx(ctx context.Context, tx *sql.Tx, projectID int64) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_purges WHERE project_id = ?`, projectID).Scan(&n)
+	return n > 0, err
+}
+
+// ProjectDataPurging reports whether the project's record data is closed because
+// the delete provision is removing it (REQ-EXP-056).
+func (s *Store) ProjectDataPurging(ctx context.Context, projectID int64) (bool, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_purges WHERE project_id = ?`, projectID).Scan(&n)
+	return n > 0, err
+}
+
+// PendingProjectPurges lists the projects whose removal is pending, oldest first.
+func (s *Store) PendingProjectPurges(ctx context.Context) ([]int64, error) {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT project_id FROM project_purges ORDER BY requested_at, project_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// PurgeProjectBatch is DeleteProjectBatch for a pending end-provision removal:
+// nothing is touched unless the project has a project_purges row.
+func (s *Store) PurgeProjectBatch(ctx context.Context, projectID int64, limit int) (records, values int64, more bool, err error) {
+	return s.removeRecordBatch(ctx, "project_purges", projectID, limit)
+}
+
+// FinishProjectPurgeTx completes a pending removal inside the caller's
+// transaction: it deletes what the batches did not reach and the project_purges
+// row, and returns the row with the counts of the whole removal — or nil when
+// none is pending (completed by another run, or the project was deleted).
+func (s *Store) FinishProjectPurgeTx(ctx context.Context, tx *sql.Tx, projectID int64) (*ProjectPurge, error) {
+	var (
+		p    ProjectPurge
+		by   sql.NullInt64
+		when any
+	)
+	err := tx.QueryRowContext(ctx,
+		`SELECT project_id, requested_by, requested_email, requested_at, records_deleted, values_deleted
+		   FROM project_purges WHERE project_id = ?`, projectID).Scan(
+		&p.ProjectID, &by, &p.RequestedEmail, &when, &p.RecordsDeleted, &p.ValuesDeleted)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.RequestedBy = by.Int64
+	if v, ok := datetimeString(when); ok {
+		p.RequestedAt = v
+	}
+	records, values, err := sweepDataPlaneTx(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	p.RecordsDeleted += records
+	p.ValuesDeleted += values
+	if _, err := tx.ExecContext(ctx, `DELETE FROM project_purges WHERE project_id = ?`, projectID); err != nil {
+		return nil, err
+	}
+	return &p, nil
 }

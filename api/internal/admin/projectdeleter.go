@@ -5,13 +5,15 @@ package admin
 // taken the project out of use and recorded it in project_deletions; the
 // ProjectDeleter removes the record data in short batches and finishes with the
 // transaction that removes the projects row and writes project_deleted
-// (REQ-AUD-038).
+// (REQ-AUD-038). The delete end provision (REQ-EXP-056, §7.3) runs the same way:
+// POST …/end-provision has recorded the removal in project_purges, and the
+// deleter removes the record data in batches and writes project_ended.
 //
 // It runs inside the Go API — no scheduler, queue or broker component
-// (Project_Charter_Design.md §2.1): its state is the project_deletions table, it
-// starts work only for a deletion an administrator requested, and Run resumes
-// every pending deletion at startup, so one cut short by a stopped process is
-// completed, never undone.
+// (Project_Charter_Design.md §2.1): its state is the project_deletions and
+// project_purges tables, it starts work only for what an administrator
+// requested, and Run resumes everything pending at startup, so work cut short by
+// a stopped process is completed, never undone.
 
 import (
 	"context"
@@ -81,41 +83,62 @@ func (d *ProjectDeleter) Run(ctx context.Context) {
 	}
 }
 
-// RunPending completes every pending deletion and returns when none is left,
-// with the first error met; a project that fails does not hold up the others.
+// RunPending completes every pending end-provision removal, then every pending
+// project deletion, and returns when none is left, with the first error met; a
+// project that fails does not hold up the others. The removals go first: a
+// project with both is then removed by its deletion without a second pass.
 func (d *ProjectDeleter) RunPending(ctx context.Context) error {
+	var first error
+	note := func(kind string, id int64, err error) {
+		slog.Error(kind+" failed", "project_id", id, "err", err)
+		if first == nil {
+			first = err
+		}
+	}
+	purges, err := d.Store.PendingProjectPurges(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range purges {
+		if err := d.completePurge(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			note("end provision removal", id, err)
+		}
+	}
 	ids, err := d.Store.PendingProjectDeletions(ctx)
 	if err != nil {
 		return err
 	}
-	var first error
 	for _, id := range ids {
 		if err := d.complete(ctx, id); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			slog.Error("project deletion failed", "project_id", id, "err", err)
-			if first == nil {
-				first = err
-			}
+			note("project deletion", id, err)
 		}
 	}
 	return first
 }
 
-// complete removes one project's record data batch by batch, then the project.
-func (d *ProjectDeleter) complete(ctx context.Context, projectID int64) error {
-	started := time.Now()
+// batchFunc is one batch of a pending removal (db.Store.DeleteProjectBatch or
+// PurgeProjectBatch).
+type batchFunc func(ctx context.Context, projectID int64, limit int) (records, values int64, more bool, err error)
+
+// runBatches calls batch until no record is left, adapting the size to Target
+// and pausing between batches (see MinPause). It returns the batches run.
+func (d *ProjectDeleter) runBatches(ctx context.Context, projectID int64, batch batchFunc) (int, error) {
 	size := 10
 	batches := 0
 	for {
 		t0 := time.Now()
-		_, _, more, err := d.Store.DeleteProjectBatch(ctx, projectID, size)
+		_, _, more, err := batch(ctx, projectID, size)
 		if err != nil {
-			return err
+			return batches, err
 		}
 		if !more {
-			break
+			return batches, nil
 		}
 		batches++
 		took := time.Since(t0)
@@ -128,12 +151,65 @@ func (d *ProjectDeleter) complete(ctx context.Context, projectID int64) error {
 		pause := max(d.MinPause, took)
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return batches, ctx.Err()
 		case <-time.After(pause):
 		}
 	}
+}
 
+// completePurge removes one project's record data for the delete end provision
+// (REQ-EXP-056) and writes project_ended with the counts of every batch.
+func (d *ProjectDeleter) completePurge(ctx context.Context, projectID int64) error {
+	started := time.Now()
+	batches, err := d.runBatches(ctx, projectID, d.Store.PurgeProjectBatch)
+	if err != nil {
+		return err
+	}
 	// The audit year is provisioned here, outside the transaction: on MariaDB it
+	// is DDL, which would commit the transaction midway (endprovision.go).
+	if err := d.Audit.EnsureYear(ctx); err != nil {
+		return err
+	}
+	tx, err := d.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	pp, err := d.Store.FinishProjectPurgeTx(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if pp == nil {
+		return nil // completed by another run, or the project was deleted
+	}
+	if err := d.Audit.InsertTx(ctx, tx, audit.Entry{
+		EventType: audit.ProjectEnded, Source: audit.SourceUI,
+		UserID: pp.RequestedBy, Email: pp.RequestedEmail, ProjectID: projectID,
+		Details: map[string]any{
+			"provision":        "delete",
+			"records_affected": pp.RecordsDeleted,
+			"values_affected":  pp.ValuesDeleted,
+		},
+	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	slog.Info("end provision delete completed", "project_id", projectID, "records", pp.RecordsDeleted,
+		"values", pp.ValuesDeleted, "batches", batches, "took", time.Since(started).Round(time.Millisecond))
+	return nil
+}
+
+// complete removes one project's record data batch by batch, then the project.
+func (d *ProjectDeleter) complete(ctx context.Context, projectID int64) error {
+	started := time.Now()
+	batches, err := d.runBatches(ctx, projectID, d.Store.DeleteProjectBatch)
+	if err != nil {
+		return err
+	}
+
+	// The audit yearis provisioned here, outside the transaction: on MariaDB it
 	// is DDL, which would commit the transaction midway (endprovision.go).
 	if err := d.Audit.EnsureYear(ctx); err != nil {
 		return err

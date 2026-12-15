@@ -23,12 +23,12 @@ import (
 // per-record history (§4.16, REQ-API-079…081). All three are read-only; no
 // endpoint here writes, updates, or deletes audit data (REQ-API-077).
 func (h *Handler) registerQueries(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/projects/{id}/record-status", h.recordStatus)
-	mux.HandleFunc("GET /api/v1/projects/{id}/record-completeness", h.recordCompleteness)
-	mux.HandleFunc("GET /api/v1/projects/{id}/completeness", h.projectCompleteness)
+	mux.HandleFunc("GET /api/v1/projects/{id}/record-status", h.dataAvailable(h.recordStatus))
+	mux.HandleFunc("GET /api/v1/projects/{id}/record-completeness", h.dataAvailable(h.recordCompleteness))
+	mux.HandleFunc("GET /api/v1/projects/{id}/completeness", h.dataAvailable(h.projectCompleteness))
 	mux.HandleFunc("GET /api/v1/audit", h.listAudit)
 	mux.HandleFunc("GET /api/v1/audit/export", h.exportAudit)
-	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/history", h.recordHistory)
+	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/history", h.dataAvailable(h.recordHistory))
 }
 
 // --- GET /api/v1/projects/{id}/record-status (§4.13, REQ-API-074) ---

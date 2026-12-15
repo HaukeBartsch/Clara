@@ -17,8 +17,8 @@ import (
 // these routes directly.
 
 func (h *Handler) registerTransfer(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/transfers", h.postTransfer)
-	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/transfers", h.getTransfers)
+	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/transfers", h.dataAvailable(h.postTransfer))
+	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/transfers", h.dataAvailable(h.getTransfers))
 }
 
 // transferSourceGate is the source-side gate both §4.23 endpoints share: an

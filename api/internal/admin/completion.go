@@ -32,7 +32,7 @@ const (
 // stays free of writes.
 func (h *Handler) registerCompletion(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/projects/{id}/records/{record}/events/{event}/instruments/{iid}/completion",
-		h.putCompletion)
+		h.dataAvailable(h.putCompletion))
 }
 
 // completionObject is the §4.13 response: the resulting stored state —

@@ -609,7 +609,7 @@ Present on Overview (§6.1), below the mode card, **only** for `is_admin` (REQ-U
   - `delete` — removes the project's stored record data (values, record entities, completion marks, survey links, anonymization offsets); project metadata, structure, roles, and the audit trail remain (`Data_Export_Anonymization_Design.md` §7.3);
   - `anonymize` — applies the de-identified pipeline **in place**; every later read and export of the project returns the anonymized form — irreversible (§7.4).
   PHP sends only `delete` or `anonymize`; anything else is refused with the §3.4 line `endproject.provision_invalid` and no API call.
-- **Result**: on 200, a success line naming the provision and the affected records/values; on 409 (already executed) the conflict line per §3.4. Either way the redirect returns to Overview (PRG).
+- **Result**: for `anonymize`, on 200, a success line naming the provision and the affected records/values; for `delete`, on 202, the success line `endproject.provision_deleting` naming the record count and saying that the record data is being removed in the background and is unavailable until then (REQ-EXP-056); on 409 (already executed or still being carried out) the conflict line per §3.4. Either way the redirect returns to Overview (PRG). While the removal is pending, the project's data pages show the API's 409 line.
 
 **Delete project** (REQ-EXP-044, REQ-API-187)
 

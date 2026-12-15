@@ -17,9 +17,9 @@ import (
 // /api/v1/* from it (GD-1, REQ-API-084), and what the link token may do on the
 // data API is fixed by §3.10 — once per link.
 func (h *Handler) registerSurvey(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.getSurveyLink)
-	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.postSurveyLink)
-	mux.HandleFunc("DELETE /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.deleteSurveyLink)
+	mux.HandleFunc("GET /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.dataAvailable(h.getSurveyLink))
+	mux.HandleFunc("POST /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.dataAvailable(h.postSurveyLink))
+	mux.HandleFunc("DELETE /api/v1/projects/{id}/records/{record}/instruments/{iid}/survey-link", h.dataAvailable(h.deleteSurveyLink))
 }
 
 // The four states of a pair's link (§4.17). They are read off the one row, not

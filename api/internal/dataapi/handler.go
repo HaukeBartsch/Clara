@@ -131,6 +131,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	// While the delete end provision removes the project's record data in the
+	// background, record calls and survey links answer 409 rather than showing or
+	// changing a partly removed set (REQ-EXP-056); structure calls stay open.
+	if sub.isLink() || p.Content == "record" || p.Content == "generateNextRecordName" {
+		purging, err := h.Store.ProjectDataPurging(ctx, sub.Project.ID)
+		if err != nil {
+			h.storeError(w, enc, err)
+			return
+		}
+		if purging {
+			writeError(w, enc, http.StatusConflict, "Project data is being deleted")
+			return
+		}
+	}
 	// A survey-link caller is scoped to the two calls of §3.10 and never
 	// reaches the permission table below (REQ-API-083).
 	if sub.isLink() {

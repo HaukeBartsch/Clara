@@ -103,6 +103,19 @@ func (h *Handler) exportODM(w http.ResponseWriter, r *http.Request) {
 		errNotFound(w)
 		return
 	}
+	// The record values are unavailable while the delete end provision removes
+	// them (REQ-EXP-056); the design alone is not.
+	if !designOnly {
+		purging, err := h.Store.ProjectDataPurging(ctx, projectID)
+		if err != nil {
+			errInternal(w)
+			return
+		}
+		if purging {
+			errConflict(w, dataPurgingMessage)
+			return
+		}
+	}
 	lv, err := h.access(ctx, u, projectID)
 	if err != nil {
 		errInternal(w)
