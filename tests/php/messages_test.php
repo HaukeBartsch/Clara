@@ -137,6 +137,73 @@ describe('API errors → user messages (§3.4)', function (): void {
         // Rendered anywhere outside login, a flow state says nothing specific.
         assert_contains('Something went wrong', Messages::forApiException(translator(), failure('mfa_required', '', 401)));
     });
+
+    it('says why an ODM document was refused and which field it concerns (REQ-ODM-054)', function (): void {
+        // The API's refusal body as ApiClient decodes it: a warning collected first, then
+        // the fatal problem the message repeats.
+        $refused = ApiException::fromBody([
+            'error' => 'odm_import_rejected',
+            'message' => "no project named 'Target Study'",
+            'status' => 400,
+            'problems' => [
+                ['file' => 'project.xml', 'field' => 'old name', 'code' => 'name_renamed', 'message' => 'renamed'],
+                ['file' => 'project.xml', 'field' => 'xfer', 'code' => 'validation_error', 'message' => "no project named 'Target Study'"],
+            ],
+        ], 400);
+
+        $text = Messages::forApiException(translator(), $refused, 'abc12345');
+
+        assert_same("The CDISC ODM XML file cannot be imported (field xfer): no project named 'Target Study'", $text);
+        assert_not_contains('Something went wrong', $text, 'a refused document is not a server fault');
+    });
+
+    it('shows an ODM refusal reason without a field when no problem names one', function (): void {
+        $refused = ApiException::fromBody([
+            'error' => 'odm_import_rejected',
+            'message' => 'the root element is not ODM',
+            'status' => 400,
+            'problems' => [['file' => 'project.xml', 'code' => 'not_odm', 'message' => 'the root element is not ODM']],
+        ], 400);
+
+        assert_same(
+            'The CDISC ODM XML file cannot be imported: the root element is not ODM',
+            Messages::forApiException(translator(), $refused)
+        );
+        assert_same(
+            'The CDISC ODM XML file cannot be imported.',
+            Messages::forApiException(translator(), failure('odm_import_rejected'))
+        );
+    });
+});
+
+describe('web log hygiene (REQ-API-005, REQ-UI-050)', function (): void {
+    $redact = static function (array $context): array {
+        $method = new ReflectionMethod(Logger::class, 'redact');
+
+        return $method->invoke(new Logger('debug', false), $context);
+    };
+
+    it('keeps an API error code in the log and still drops one-time codes', function () use ($redact): void {
+        $out = $redact(['api_code' => 'odm_import_rejected', 'status' => 400, 'code' => '123456']);
+
+        assert_same('odm_import_rejected', $out['api_code'], 'the API code is what an operator greps a reference for');
+        assert_same('[redacted]', $out['code'], 'a key named code may hold an OTP or an OAuth code');
+    });
+
+    it('never logs an API error code under the redacted key', function (): void {
+        // A log call that passes `'code' => $e->code()` writes "[redacted]" where the
+        // operator needs the reason a request failed.
+        $offenders = [];
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../../web/app'));
+        foreach ($files as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php'
+                && str_contains((string) file_get_contents($file->getPathname()), "'code' => \$e->code()")) {
+                $offenders[] = $file->getFilename();
+            }
+        }
+
+        assert_same([], $offenders);
+    });
 });
 
 describe('login failure lines (§2.2)', function (): void {

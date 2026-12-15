@@ -750,7 +750,7 @@ final class LoginController extends Controller
 
         // The API has already audited the failure; PHP shows one translated
         // line and never a reason it did not receive (§2.2, REQ-API-006).
-        $this->logger->info('login rejected', ['code' => $e->code(), 'status' => $e->status()]);
+        $this->logger->info('login rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
         if (Session::hasPendingSecondFactor()) {
             return $this->renderPanel(Messages::loginFailure($this->i18n, $e, $this->request->ref(), $this->config->isDevelopment));

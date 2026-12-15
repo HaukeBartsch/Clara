@@ -170,7 +170,7 @@ final class RecordController extends DataEntryController
         try {
             $rows = $this->dataCall($projectId, ['content' => 'metadata']);
         } catch (ApiException $e) {
-            $this->logger->info('metadata for outside references unavailable', ['code' => $e->code()]);
+            $this->logger->info('metadata for outside references unavailable', ['api_code' => $e->code()]);
 
             return ['boxes' => [], 'choices' => [], 'fields' => []];
         }
@@ -378,7 +378,7 @@ final class RecordController extends DataEntryController
             $this->api->put('/api/v1/projects/' . $projectId . '/records/' . rawurlencode($record) . '/data-access-group',
                 ['group_id' => $raw === 'none' ? null : (int) $raw]);
         } catch (ApiException $e) {
-            $this->logger->info('record group change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('record group change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -453,7 +453,7 @@ final class RecordController extends DataEntryController
             $result = $this->api->post('/api/v1/projects/' . $projectId . '/records/' . rawurlencode($record) . '/transfers',
                 [], ['event' => $event, 'instrument' => $instrument, 'field' => $field]);
         } catch (ApiException $e) {
-            $this->logger->info('transfer rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('transfer rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -699,7 +699,7 @@ final class RecordController extends DataEntryController
                         }
                     } catch (ApiException $e) {
                         // Fail closed: a probe that cannot be read discloses nothing.
-                        $this->logger->info('transfer availability failed', ['code' => $e->code(), 'status' => $e->status()]);
+                        $this->logger->info('transfer availability failed', ['api_code' => $e->code(), 'status' => $e->status()]);
                     }
                     break; // one call covers every transfer field of this instrument
                 }
@@ -917,7 +917,7 @@ final class RecordController extends DataEntryController
         try {
             $rows = $this->api->get('/api/v1/projects/' . $projectId . '/record-completeness', ['record' => $record]);
         } catch (ApiException $e) {
-            $this->logger->info('record completeness unavailable', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('record completeness unavailable', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return null;
         }
@@ -1148,7 +1148,7 @@ final class RecordController extends DataEntryController
                 ['state' => $assigns ? $now : 'unfinished']
                     + ($instance > 0 ? ['instance' => $instance] : []));
         } catch (ApiException $e) {
-            $this->logger->info('completion change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('completion change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
         }
     }
@@ -1239,7 +1239,7 @@ final class RecordController extends DataEntryController
         try {
             $call($projectId, $record, $iid, $event);
         } catch (ApiException $e) {
-            $this->logger->info('survey link call rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('survey link call rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;

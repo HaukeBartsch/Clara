@@ -140,7 +140,7 @@ abstract class DataEntryController extends ProjectPageController
      */
     protected function dataApiFailure(ApiException $e): string
     {
-        $this->logger->info('data entry call rejected', ['code' => $e->code(), 'status' => $e->status()]);
+        $this->logger->info('data entry call rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
         return match ($e->code()) {
             'analysis_mode' => $this->i18n->t('record.analysis_closed'),

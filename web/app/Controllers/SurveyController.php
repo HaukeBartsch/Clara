@@ -93,7 +93,7 @@ final class SurveyController extends Controller
             }
             $result = $this->api->dataApi()->call($token, $params);
         } catch (ApiException $e) {
-            $this->logger->info('survey submission refused', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('survey submission refused', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return match ($e->code()) {
                 // Analysis mode closes the survey (GD-20, REQ-API-109). No call a link token
@@ -137,7 +137,7 @@ final class SurveyController extends Controller
         try {
             $rows = $this->api->dataApi()->call($token, ['content' => 'metadata']);
         } catch (ApiException $e) {
-            $this->logger->info('survey link refused', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('survey link refused', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return match ($e->code()) {
                 // Unknown and revoked look the same to the respondent: one state, no retry

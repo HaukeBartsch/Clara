@@ -308,7 +308,7 @@ final class ExportController extends ProjectPageController
                     static fn (string $chunk) => $sink->write($chunk)
                 );
             } catch (ApiException $e) {
-                $this->logger->info('export refused', ['code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->info('export refused', ['api_code' => $e->code(), 'status' => $e->status()]);
                 Session::flash('danger', $this->apiFailureMessage($e));
                 $sink->begin(303, ['Location' => $back, 'Cache-Control' => 'no-store']);
             }
@@ -342,7 +342,7 @@ final class ExportController extends ProjectPageController
                     static fn (string $chunk) => $sink->write($chunk)
                 );
             } catch (ApiException $e) {
-                $this->logger->info('dictionary download refused', ['code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->info('dictionary download refused', ['api_code' => $e->code(), 'status' => $e->status()]);
                 Session::flash('danger', $this->apiFailureMessage($e));
                 $sink->begin(303, ['Location' => $back, 'Cache-Control' => 'no-store']);
             }
@@ -380,7 +380,7 @@ final class ExportController extends ProjectPageController
                     static fn (string $chunk) => $sink->write($chunk)
                 );
             } catch (ApiException $e) {
-                $this->logger->info('ODM export refused', ['code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->info('ODM export refused', ['api_code' => $e->code(), 'status' => $e->status()]);
                 Session::flash('danger', $this->apiFailureMessage($e));
                 $sink->begin(303, ['Location' => $back, 'Cache-Control' => 'no-store']);
             }

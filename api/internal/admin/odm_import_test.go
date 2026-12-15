@@ -636,6 +636,127 @@ func TestImportODMRefusals(t *testing.T) {
 	}
 }
 
+// The refusal's `message` is the line the web layer shows, so it names what stopped
+// the import — not a warning that happened to be collected first.
+func TestODMRefusalMessageIsTheFatalProblem(t *testing.T) {
+	problems := &odmProblems{}
+	problems.add("", "old name", "name_renamed", "the item \"old name\" is imported as \"old_name\"")
+	problems.add("", "xfer", "validation_error", "no project named 'Target Study'")
+	if got := odmFirstProblemMessage(problems); got != "no project named 'Target Study'" {
+		t.Errorf("message = %q, want the fatal problem", got)
+	}
+
+	warningsOnly := &odmProblems{}
+	warningsOnly.add("", "", "element_ignored", "the element Presentation is not imported")
+	if got := odmFirstProblemMessage(warningsOnly); got != "the element Presentation is not imported" {
+		t.Errorf("warnings-only message = %q", got)
+	}
+	if got := odmFirstProblemMessage(&odmProblems{}); got != "the document cannot be imported" {
+		t.Errorf("empty message = %q", got)
+	}
+}
+
+// A transfer field's instructions name a target project by name (REQ-DB-050). Exported
+// from one installation and imported into another that has no such project, the
+// document is refused with that reason and the field it concerns — in either dialect.
+func TestImportODMTransferTargetMissingIsNamed(t *testing.T) {
+	for _, version := range []string{"1.3", "2.0"} {
+		e, f := newTransferFixture(t)
+		e.mustCreateTransferField(t, f, "xfer", xferConfig)
+		exported := e.do("GET", "/api/v1/projects/"+itoa(f.src)+"/export/odm?odm_version="+version, nil, f.admin)
+		if exported.Code != http.StatusOK {
+			t.Fatalf("%s export status = %d: %s", version, exported.Code, exported.Body.String())
+		}
+
+		other := newEnv(t)
+		admin := other.mustAdmin("elsewhere@example.org")
+		rec := other.do("POST", "/api/v1/projects/import/odm?project_name=Copy", exported.Body.String(), admin)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s import status = %d, want 400: %s", version, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Error    string       `json:"error"`
+			Message  string       `json:"message"`
+			Problems []odmProblem `json:"problems"`
+		}
+		other.decode(rec, &body)
+		if body.Error != "odm_import_rejected" || body.Message != "no project named 'Target Study'" {
+			t.Errorf("%s refusal = %q / %q", version, body.Error, body.Message)
+		}
+		if len(body.Problems) == 0 || body.Problems[0].Field != "xfer" {
+			t.Errorf("%s problems = %+v, want the transfer field named", version, body.Problems)
+		}
+	}
+}
+
+// A create_project transfer names its template by name. A project moved to another
+// installation keeps the field and its instructions, with a warning naming the
+// template, rather than failing (REQ-ODM-069); where the template exists nothing is
+// warned. The field designer keeps refusing a template that does not exist (REQ-DB-050):
+// only the ODM import relaxes the check.
+func TestImportODMTransferTemplateMissingWarns(t *testing.T) {
+	const config = "create_project [project_name] [Template Study] [project_token] [project_id]"
+	for _, version := range []string{"1.3", "2.0"} {
+		e, f := newTransferFixture(t)
+		for i, name := range []string{"project_name", "project_token", "project_id"} {
+			e.mustField(f.src, f.srcInstrID, name, "text", 10+i)
+		}
+
+		if rec := e.do("POST", f.fieldsPath(f.src, f.srcInstrID), map[string]any{
+			"field_name": "make_project", "field_type": "transfer", "choices": config,
+		}, f.admin); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "no template project named 'Template Study'") {
+			t.Fatalf("%s designer with no template: %d %s, want the 400 naming it", version, rec.Code, rec.Body.String())
+		}
+		e.mustProject("Template Study")
+		e.mustCreateTransferField(t, f, "make_project", config)
+
+		exported := e.do("GET", "/api/v1/projects/"+itoa(f.src)+"/export/odm?odm_version="+version, nil, f.admin)
+		if exported.Code != http.StatusOK {
+			t.Fatalf("%s export status = %d: %s", version, exported.Code, exported.Body.String())
+		}
+
+		// Another installation, without the template.
+		other := newEnv(t)
+		admin := other.mustAdmin("elsewhere@example.org")
+		rec := other.do("POST", "/api/v1/projects/import/odm?project_name=Copy", exported.Body.String(), admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s import status = %d, want 201: %s", version, rec.Code, rec.Body.String())
+		}
+		var report odmImportReport
+		other.decode(rec, &report)
+		var warned []odmProblem
+		for _, p := range report.Problems {
+			if p.Code == "transfer_template_missing" {
+				warned = append(warned, p)
+			}
+		}
+		if len(warned) != 1 || warned[0].Field != "make_project" || !strings.Contains(warned[0].Message, `"Template Study"`) {
+			t.Errorf("%s warnings = %+v, want one naming the field and the template", version, report.Problems)
+		}
+		if report.RecordsAdded != 1 || report.RecordsFailed != 0 {
+			t.Errorf("%s records added/failed = %d/%d", version, report.RecordsAdded, report.RecordsFailed)
+		}
+		var kept string
+		if err := other.Store.DB.QueryRow(`SELECT choices FROM fields WHERE project_id = ? AND field_name = 'make_project'`,
+			report.ProjectID).Scan(&kept); err != nil || kept != config {
+			t.Errorf("%s imported instructions = %q (%v), want them verbatim", version, kept, err)
+		}
+
+		// An installation that holds the template imports without the warning.
+		withTemplate := newEnv(t)
+		admin = withTemplate.mustAdmin("with-template@example.org")
+		withTemplate.mustProject("Template Study")
+		rec = withTemplate.do("POST", "/api/v1/projects/import/odm?project_name=Copy", exported.Body.String(), admin)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s import with template status = %d: %s", version, rec.Code, rec.Body.String())
+		}
+		withTemplate.decode(rec, &report)
+		if len(report.Problems) != 0 {
+			t.Errorf("%s import with template problems = %+v, want none", version, report.Problems)
+		}
+	}
+}
+
 // auditRows counts every row of one event type, whichever project it names.
 func (e *env) auditRows(eventType string) int {
 	e.t.Helper()

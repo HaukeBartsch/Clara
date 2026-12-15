@@ -1093,6 +1093,10 @@ return [
     'error.forbidden' => 'You do not have permission for this action',
     'error.conflict' => 'This change conflicts with the current state of the project.',
     'error.validation' => 'The design contains a value that is not valid.',
+    // A refused ODM project import (§3.4): the reason is the API's own line about the document.
+    'error.odm_import_rejected' => 'The CDISC ODM XML file cannot be imported: {reason}',
+    'error.odm_import_rejected_field' => 'The CDISC ODM XML file cannot be imported (field {field}): {reason}',
+    'error.odm_import_rejected_unknown' => 'The CDISC ODM XML file cannot be imported.',
     'error.not_found' => 'The object does not exist or you do not have access',
     // The form was accepted but the request did not carry this session's token:
     // nothing was sent to the API (§3.3).

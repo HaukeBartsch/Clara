@@ -351,7 +351,7 @@ final class DesignController extends StructureController
             $result = $this->api->post('/api/v1/projects/' . $projectId . '/instruments/import',
                 ['files' => $files, 'dry_run' => true]);
         } catch (ApiException $e) {
-            $this->logger->info('import preview rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('import preview rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
             Session::forget('import');
 
@@ -633,7 +633,7 @@ final class DesignController extends StructureController
                 $expression === '' ? [] : ['expression' => $expression]
             );
         } catch (ApiException $e) {
-            $this->logger->info('calculation test rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('calculation test rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
             Session::stash('calc_test', $result);
 

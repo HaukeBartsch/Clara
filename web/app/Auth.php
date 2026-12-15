@@ -496,7 +496,7 @@ final class Auth
             try {
                 $this->api->post('/api/v1/sso/end', ['sid' => $sid]);
             } catch (ApiException $e) {
-                $this->logger->warn('ending client sign-ins failed', ['code' => $e->code()]);
+                $this->logger->warn('ending client sign-ins failed', ['api_code' => $e->code()]);
             }
         }
 
@@ -518,7 +518,7 @@ final class Auth
                     $providerFailed = true;
                 }
             } catch (ApiException $e) {
-                $this->logger->warn('provider sign-out address not built', ['code' => $e->code(), 'provider' => $provider]);
+                $this->logger->warn('provider sign-out address not built', ['api_code' => $e->code(), 'provider' => $provider]);
                 $providerFailed = true;
             }
         }
@@ -526,7 +526,7 @@ final class Auth
         try {
             $this->api->post('/api/v1/auth/logout');
         } catch (ApiException $e) {
-            $this->logger->warn('logout audit call failed', ['code' => $e->code()]);
+            $this->logger->warn('logout audit call failed', ['api_code' => $e->code()]);
         }
 
         Session::destroy();
@@ -558,7 +558,7 @@ final class Auth
         try {
             $this->api->asUser($userId)->post('/api/v1/auth/session-replay');
         } catch (ApiException $e) {
-            $this->logger->error('the session replay could not be reported', ['user' => $userId, 'code' => $e->code()]);
+            $this->logger->error('the session replay could not be reported', ['user' => $userId, 'api_code' => $e->code()]);
         }
     }
 
@@ -727,7 +727,7 @@ final class Auth
         try {
             $answer = $this->api->post('/api/v1/auth/oauth/retry-end-session', ['provider' => $provider]);
         } catch (ApiException $e) {
-            $this->logger->warn('provider sign-out address not built', ['code' => $e->code(), 'provider' => $provider]);
+            $this->logger->warn('provider sign-out address not built', ['api_code' => $e->code(), 'provider' => $provider]);
 
             return null;
         }

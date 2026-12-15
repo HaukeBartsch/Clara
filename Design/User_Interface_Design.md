@@ -225,6 +225,7 @@ The PHP layer maps the stable `error` code of `API_Endpoints_Design.md` §4.2 to
 | `validation_error` (400) | the `message` verbatim (design-time expression/dictionary reason — REQ-VAL-029, REQ-UI-021/022) |
 | `forbidden` (403) | "You do not have permission for this action" — uniform; never "project not found" (REQ-API-007) |
 | `conflict` (409) | the `message` (duplicate name, still-in-use resource, §5.5 group deletion) |
+| `odm_import_rejected` (400) | "The CDISC ODM XML file cannot be imported" + the `message` — the problem in the uploaded document that stopped the import (REQ-ODM-054) — naming the field when the `problems` entry with that message carries one; never the generic line, since a refused document is not a server fault (§5.2) |
 | `not_found` (404) | "The object does not exist or you do not have access" (uniform with 403 for protected resources) |
 | `account_not_found` / `bad_password` / `account_disabled` / `account_expired` (login) | the login-page failure line of §2.2 (reason-specific text; auto-disabled and expired accounts point the user to an administrator) |
 | `mfa_required` (login, GD-21) | not an error — switches the login page to the two-factor panel (§2.2) |

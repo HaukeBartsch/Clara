@@ -104,7 +104,7 @@ final class DashboardController extends Controller
         try {
             $answer = $starred === '1' ? $this->api->put($path) : $this->api->delete($path);
         } catch (ApiException $e) {
-            $this->logger->info('project star refused', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project star refused', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return Response::apiError($e->code(), $this->apiFailureMessage($e), max($e->status(), 400), $this->request->ref());
         }

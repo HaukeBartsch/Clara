@@ -102,6 +102,10 @@ final class Messages
             return self::generic($i18n, $e, $ref, $isDevelopment);
         }
 
+        if ($e->code() === 'odm_import_rejected') {
+            return self::odmImportRejected($i18n, $e);
+        }
+
         // ApiException carries the code as its message when the API sent none; that is no
         // reason to show, and a raw code is never rendered (§3.4, REQ-UI-008).
         $reason = $e->getMessage() === $e->code() ? '' : $e->getMessage();
@@ -140,6 +144,29 @@ final class Messages
         }
 
         return $lead;
+    }
+
+    /**
+     * A refused ODM project import (§3.4, `ODM_Interchange_Design.md` §7, REQ-ODM-054):
+     * the API's `message` is the problem that stopped it — a fact about the uploaded
+     * document the administrator has to change, like a validation reason — and the
+     * line names the field that problem concerns when the problem list says.
+     */
+    private static function odmImportRejected(I18n $i18n, ApiException $e): string
+    {
+        $reason = $e->getMessage() === $e->code() ? '' : $e->getMessage();
+        if ($reason === '') {
+            return $i18n->t('error.odm_import_rejected_unknown');
+        }
+
+        foreach ($e->contextList('problems') as $problem) {
+            $field = is_string($problem['field'] ?? null) ? $problem['field'] : '';
+            if (($problem['message'] ?? null) === $reason && $field !== '') {
+                return $i18n->t('error.odm_import_rejected_field', ['field' => $field, 'reason' => $reason]);
+            }
+        }
+
+        return $i18n->t('error.odm_import_rejected', ['reason' => $reason]);
     }
 
     /**

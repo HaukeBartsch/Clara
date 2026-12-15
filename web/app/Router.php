@@ -680,7 +680,7 @@ final class Router
         // A page-level failure: log the real reason, show the user the line.
         $this->logger->warn('page read failed', array_filter([
             'path' => $this->request->path(),
-            'code' => $e->code(),
+            'api_code' => $e->code(),
             'status' => $e->status(),
             'endpoint' => $e->endpoint(),
         ], static fn (string $value): bool => $value !== ''));

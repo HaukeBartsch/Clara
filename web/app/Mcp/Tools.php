@@ -183,7 +183,7 @@ final class Tools
             // The API's stable code travels to the model; its human-readable message is safe to
             // show (it names rejected attributes, never internals).
             $this->logger->info('assistant tool refused by api', [
-                'tool' => $name, 'code' => $e->code(), 'status' => $e->status(),
+                'tool' => $name, 'api_code' => $e->code(), 'status' => $e->status(),
             ]);
 
             $message = $e->getMessage() !== '' ? $e->getMessage() : $e->code();

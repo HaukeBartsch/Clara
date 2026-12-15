@@ -463,7 +463,7 @@ final class ControlPanelController extends Controller
         try {
             $this->api->post('/api/v1/users', $body);
         } catch (ApiException $e) {
-            $this->logger->info('user create rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('user create rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->usersPage($this->apiFailureMessage($e), $form);
         }
@@ -517,7 +517,7 @@ final class ControlPanelController extends Controller
             $this->api->put('/api/v1/users/' . $id, ['is_admin' => $makeAdmin]);
         } catch (ApiException $e) {
             // 409: the last enabled administrator stays (REQ-AUTH-068) — the API's reason.
-            $this->logger->info('admin flag change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('admin flag change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->toUsers();
@@ -593,7 +593,7 @@ final class ControlPanelController extends Controller
         try {
             $answer = $this->api->put('/api/v1/users/' . $id, $body);
         } catch (ApiException $e) {
-            $this->logger->info('user update rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('user update rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->toUsers();
@@ -665,7 +665,7 @@ final class ControlPanelController extends Controller
                         static fn (mixed $row): bool => is_array($row) && empty($row['reviewed'])));
                     $this->newRoleValues = $count > 0 ? $count : null;
                 } catch (ApiException $e) {
-                    $this->logger->info('provider roles count unavailable', ['code' => $e->code(), 'status' => $e->status()]);
+                    $this->logger->info('provider roles count unavailable', ['api_code' => $e->code(), 'status' => $e->status()]);
                 }
             }
         }
@@ -770,7 +770,7 @@ final class ControlPanelController extends Controller
         try {
             $this->api->put('/api/v1/provider-roles/' . $id, ['region' => $region]);
         } catch (ApiException $e) {
-            $this->logger->info('role mapping rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('role mapping rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->toSection('regions');
@@ -803,7 +803,7 @@ final class ControlPanelController extends Controller
                 'issuer' => $form['issuer'], 'role_value' => $form['role_value'], 'region' => $region,
             ]);
         } catch (ApiException $e) {
-            $this->logger->info('role value add rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('role value add rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->regionsPage($e->status() === 409
                 ? $this->i18n->t('admin.regions.duplicate')
@@ -826,7 +826,7 @@ final class ControlPanelController extends Controller
         try {
             $this->api->delete('/api/v1/provider-roles/' . $id);
         } catch (ApiException $e) {
-            $this->logger->info('role value removal rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('role value removal rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->toSection('regions');
@@ -884,7 +884,7 @@ final class ControlPanelController extends Controller
         try {
             $created = $this->api->post('/api/v1/projects', $body);
         } catch (ApiException $e) {
-            $this->logger->info('project create rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project create rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->projectsPage($this->apiFailureMessage($e), $form);
         }
@@ -928,7 +928,7 @@ final class ControlPanelController extends Controller
         try {
             $report = $this->api->postXml('/api/v1/projects/import/odm', $document, $query);
         } catch (ApiException $e) {
-            $this->logger->info('ODM project import rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('ODM project import rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->projectsPage($this->apiFailureMessage($e), $form, 0, true);
         }
@@ -968,7 +968,7 @@ final class ControlPanelController extends Controller
         try {
             $this->api->put('/api/v1/projects/' . $id, $body);
         } catch (ApiException $e) {
-            $this->logger->info('project update rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project update rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->projectsPage($this->apiFailureMessage($e), $form, $id);
         }
@@ -1208,7 +1208,7 @@ final class ControlPanelController extends Controller
                     static fn (string $chunk) => $sink->write($chunk)
                 );
             } catch (ApiException $e) {
-                $this->logger->info('audit export refused', ['code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->info('audit export refused', ['api_code' => $e->code(), 'status' => $e->status()]);
                 Session::flash('danger', $this->apiFailureMessage($e));
                 $sink->begin(303, ['Location' => '/admin?section=audits', 'Cache-Control' => 'no-store']);
             }
@@ -1316,7 +1316,7 @@ final class ControlPanelController extends Controller
         try {
             $facts = $this->api->get('/api/v1/system/check');
         } catch (ApiException $e) {
-            $this->logger->warn('configuration check: api facts unavailable', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->warn('configuration check: api facts unavailable', ['api_code' => $e->code(), 'status' => $e->status()]);
             $apiError = $e->code();
         }
 
@@ -1477,7 +1477,7 @@ final class ControlPanelController extends Controller
                 $out[$key] = $this->api->get($path);
                 $out[$key . '_error'] = null;
             } catch (ApiException $e) {
-                $this->logger->warn('monitoring: api facts unavailable', ['endpoint' => $path, 'code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->warn('monitoring: api facts unavailable', ['endpoint' => $path, 'api_code' => $e->code(), 'status' => $e->status()]);
                 $out[$key] = null;
                 $out[$key . '_error'] = $e->code();
             }
@@ -1707,7 +1707,7 @@ final class ControlPanelController extends Controller
                     static fn (string $chunk) => $sink->write($chunk)
                 );
             } catch (ApiException $e) {
-                $this->logger->warn('api documentation unavailable', ['code' => $e->code(), 'status' => $e->status()]);
+                $this->logger->warn('api documentation unavailable', ['api_code' => $e->code(), 'status' => $e->status()]);
                 $sink->begin($e->status(), ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store']);
                 $sink->write((string) json_encode(['error' => $e->code(), 'message' => $this->i18n->t('admin.api.failed')]));
             }
@@ -1796,7 +1796,7 @@ final class ControlPanelController extends Controller
         try {
             $this->api->put('/api/v1/i18n/strings', ['language' => $language, 'entries' => $entries]);
         } catch (ApiException $e) {
-            $this->logger->info('translations rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('translations rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->toSection('translations', $back);
@@ -1827,7 +1827,7 @@ final class ControlPanelController extends Controller
                 'rate_limit_block_minutes' => (int) $blockMinutes,
             ]);
         } catch (ApiException $e) {
-            $this->logger->info('settings change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('settings change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->settingsPage($this->apiFailureMessage($e), $enabled, $rpm, $blockMinutes);
         }

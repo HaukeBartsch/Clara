@@ -130,6 +130,13 @@ type designCtx struct {
 	// only — the active-at-event rule applies once a person maps the
 	// instrument (Data_Validation_Design.md §7.2). nil everywhere else.
 	imported map[string]bool
+	// missingTemplates, when set, collects the transfer fields whose create_project
+	// names a template project this installation does not hold — field name to
+	// template — instead of refusing them. Only the ODM project import sets it: a
+	// project moved between installations rarely finds its template there, and the
+	// import keeps the field and warns (REQ-ODM-069). nil everywhere else, where
+	// REQ-DB-050's template check refuses the field.
+	missingTemplates map[string]string
 }
 
 func (h *Handler) loadDesign(ctx context.Context, projectID int64) (*designCtx, error) {
@@ -3090,6 +3097,12 @@ func (h *Handler) validateTransferDesign(ctx context.Context, f *db.Field, d *de
 	if err := h.Data.ResolveTransferTarget(ctx, f.Choices.String); err != nil {
 		var ce *dataapi.TransferConfigError
 		if errors.As(err, &ce) {
+			// For create_project the only project the resolution looks up is the
+			// template; every check on this instrument's own fields has run above.
+			if ce.ProjectMissing && ops[0].Kind == "create_project" && d.missingTemplates != nil {
+				d.missingTemplates[f.FieldName] = ops[0].Template
+				return nil
+			}
 			return validationf("%s", ce.Msg)
 		}
 		return &designError{status: http.StatusInternalServerError, msg: "internal"}

@@ -234,7 +234,7 @@ final class ProjectController extends ProjectPageController
         try {
             $answer = $this->api->put('/api/v1/projects/' . $projectId . '/mode', $body);
         } catch (ApiException $e) {
-            $this->logger->info('project mode change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project mode change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -277,7 +277,7 @@ final class ProjectController extends ProjectPageController
         try {
             $answer = $this->api->post('/api/v1/projects/' . $projectId . '/end-provision', ['provision' => $provision]);
         } catch (ApiException $e) {
-            $this->logger->info('end provision rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('end provision rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -311,7 +311,7 @@ final class ProjectController extends ProjectPageController
         try {
             $answer = $this->api->delete('/api/v1/projects/' . $projectId);
         } catch (ApiException $e) {
-            $this->logger->info('project deletion rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project deletion rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -432,7 +432,7 @@ final class ProjectController extends ProjectPageController
         try {
             $call($projectId);
         } catch (ApiException $e) {
-            $this->logger->info('project ' . $section . ' change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project ' . $section . ' change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return Response::redirect('/projects/' . $projectId . '/' . $section);
@@ -560,7 +560,7 @@ final class ProjectController extends ProjectPageController
         try {
             $this->api->post('/api/v1/projects/' . $projectId . '/users/' . $held['user_id'] . '/token-viewed');
         } catch (ApiException $e) {
-            $this->logger->info('project token view not recorded', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project token view not recorded', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
             Session::stashReveal(['visible' => false] + $held);
 
@@ -645,7 +645,7 @@ final class ProjectController extends ProjectPageController
         try {
             $answer = $this->api->put('/api/v1/projects/' . $projectId . '/users/' . $uid, $body);
         } catch (ApiException $e) {
-            $this->logger->info('project members change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project members change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $back;
@@ -831,7 +831,7 @@ final class ProjectController extends ProjectPageController
                 $this->api->post('/api/v1/projects/' . $projectId . '/roles', $body);
             }
         } catch (ApiException $e) {
-            $this->logger->info('role change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('role change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return Response::redirect('/projects/' . $projectId . '/roles'

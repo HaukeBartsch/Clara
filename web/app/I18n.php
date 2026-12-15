@@ -117,7 +117,7 @@ final class I18n
         } catch (ApiException $e) {
             // The selector is decoration: without it the page still renders in
             // English, so log and continue rather than fail the request.
-            $this->logger->warn('language list unavailable', ['code' => $e->code()]);
+            $this->logger->warn('language list unavailable', ['api_code' => $e->code()]);
 
             return [['code' => 'en', 'display_name' => 'English']];
         }
@@ -203,7 +203,7 @@ final class I18n
         } catch (ApiException $e) {
             // English fallback is the specified behaviour, not an error state —
             // but a disabled language is worth one log line.
-            $this->logger->warn('i18n bundle unavailable', ['code' => $e->code(), 'language' => $language]);
+            $this->logger->warn('i18n bundle unavailable', ['api_code' => $e->code(), 'language' => $language]);
 
             return;
         }

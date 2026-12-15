@@ -60,7 +60,7 @@ final class PasswordResetController extends Controller
 
             // Anything else is an internal problem; the line stays generic and the same
             // "if that address…" sentence would be dishonest to show instead.
-            $this->logger->error('password reset request failed', ['code' => $e->code()]);
+            $this->logger->error('password reset request failed', ['api_code' => $e->code()]);
 
             return $this->requestPage($this->i18n->t('error.generic'));
         }

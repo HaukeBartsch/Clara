@@ -77,7 +77,7 @@ abstract class ProjectPageController extends Controller
         try {
             $read = $this->api->get('/api/v1/projects/' . $projectId . '/mode');
         } catch (ApiException $e) {
-            $this->logger->info('project mode read failed', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('project mode read failed', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return ['mode' => '', 'staging_open' => false];
         }

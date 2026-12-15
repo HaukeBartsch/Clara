@@ -210,7 +210,7 @@ final class TwoFactorController extends Controller
      */
     private function afterFailure(ApiException $e, array $status, string $panel = ''): Response
     {
-        $this->logger->info('two-factor change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+        $this->logger->info('two-factor change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
         $error = match ($e->code()) {
             'bad_mfa_code' => $this->i18n->t('tfa.failure.code'),

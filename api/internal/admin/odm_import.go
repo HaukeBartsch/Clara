@@ -903,9 +903,11 @@ func (h *Handler) odmRestoreIdentifier(d *stagedDesign, mdv *odmMetaDataVersion,
 
 // odmValidateDesign runs the designer's own rules over every field of the built
 // design (§6.2 step 3). A failure is fatal: a structure that cannot be represented
-// does not get written at all (REQ-ODM-042).
+// does not get written at all (REQ-ODM-042) — except a transfer field whose template
+// project is not on this installation, which is kept and warned (REQ-ODM-069).
 func (h *Handler) odmValidateDesign(ctx context.Context, d *stagedDesign, plan *odmBuildPlan, problems *odmProblems) error {
 	dc := d.designContext(0)
+	dc.missingTemplates = map[string]string{}
 	for _, inst := range d.Instruments {
 		for _, sf := range inst.Fields {
 			f := sf.field(0)
@@ -921,6 +923,11 @@ func (h *Handler) odmValidateDesign(ctx context.Context, d *stagedDesign, plan *
 			}
 			if _, derr := h.validateFieldDesign(ctx, &f, f.ID, dc); derr != nil {
 				return problems.fatalRow("", f.FieldName, "validation_error", derr.msg)
+			}
+			if template, missing := dc.missingTemplates[f.FieldName]; missing {
+				problems.add("", f.FieldName, "transfer_template_missing", fmt.Sprintf(
+					"the transfer field %q creates projects from the template project %q, which does not exist here: "+
+						"create or import a project of that name before the button is used", f.FieldName, template))
 			}
 			d.putField(inst.ID, f) // the rules normalize (min/max, format, presets)
 			for _, column := range plan.columns {
@@ -1272,7 +1279,16 @@ func writeODMFailure(w http.ResponseWriter, problems *odmProblems) {
 	})
 }
 
+// odmFirstProblemMessage is the refusal's `message`: the first problem that stopped the
+// import. Warnings collected before it (a renamed name, an ignored element) are in
+// the list too, but they are not why the document was refused, and the web layer
+// shows this one line to the administrator (User_Interface_Design.md §3.4).
 func odmFirstProblemMessage(problems *odmProblems) string {
+	for _, problem := range problems.list {
+		if odmFatal[problem.Code] {
+			return problem.Message
+		}
+	}
 	if len(problems.list) > 0 {
 		return problems.list[0].Message
 	}

@@ -148,7 +148,7 @@ abstract class StructureController extends ProjectPageController
         try {
             $call($projectId);
         } catch (ApiException $e) {
-            $this->logger->info('structure change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('structure change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             if ($e->code() === 'conflict' && !$this->acknowledged() && self::namesBreakingChange($e)) {
                 Session::stash('breaking', [
                     'action' => $this->request->path() . '?action=' . rawurlencode($this->request->action()),
@@ -252,7 +252,7 @@ abstract class StructureController extends ProjectPageController
         try {
             $answer = $this->api->post('/api/v1/projects/' . $projectId . '/staging/commit', $body);
         } catch (ApiException $e) {
-            $this->logger->info('staging commit rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('staging commit rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
             if ($e->code() === 'conflict') {
                 Session::stash('commit_open', ['open' => true]);
@@ -286,7 +286,7 @@ abstract class StructureController extends ProjectPageController
         try {
             $call($projectId);
         } catch (ApiException $e) {
-            $this->logger->info($what . ' rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info($what . ' rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return Response::redirect($this->request->path());

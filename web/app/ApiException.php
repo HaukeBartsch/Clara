@@ -72,6 +72,22 @@ final class ApiException extends \RuntimeException
         return is_numeric($value) ? (int) $value : 0;
     }
 
+    /**
+     * One context field that is a list of objects (an ODM refusal's `problems`), keeping
+     * only the entries that are arrays; [] when the response did not carry it.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function contextList(string $key): array
+    {
+        $value = $this->context[$key] ?? null;
+        if (!is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter($value, 'is_array'));
+    }
+
     /** Builds from a decoded error body, tolerating a missing field. */
     public static function fromBody(array $body, int $status, string $endpoint = ''): self
     {

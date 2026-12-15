@@ -33,7 +33,7 @@ final class AccountController extends Controller
         try {
             $region = $this->api->get('/api/v1/users/me/region');
         } catch (ApiException $e) {
-            $this->logger->info('region read failed', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('region read failed', ['api_code' => $e->code(), 'status' => $e->status()]);
             $region = null;
         }
 
@@ -67,7 +67,7 @@ final class AccountController extends Controller
             // JSON null is "Automatic", so the attribute is always sent.
             $this->api->put('/api/v1/users/me/region', ['region' => $supplied !== '' ? $supplied : null]);
         } catch (ApiException $e) {
-            $this->logger->info('region change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('region change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return Response::redirect('/account');
@@ -99,7 +99,7 @@ final class AccountController extends Controller
         try {
             $answer = $this->api->post('/api/v1/users/me/projects/' . $projectId . '/token-reveal');
         } catch (ApiException $e) {
-            $this->logger->info('own token reveal refused', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('own token reveal refused', ['api_code' => $e->code(), 'status' => $e->status()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return Response::redirect('/account/tokens');
@@ -173,7 +173,7 @@ final class AccountController extends Controller
             // The endpoint accepts exactly one attribute; anything else is a 400.
             $this->api->put('/api/v1/users/me/ui-language', ['language' => $code]);
         } catch (ApiException $e) {
-            $this->logger->warn('language change failed', ['code' => $e->code()]);
+            $this->logger->warn('language change failed', ['api_code' => $e->code()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->redirectBack();
@@ -208,7 +208,7 @@ final class AccountController extends Controller
             // JSON null is the "no override" value, so the field must be present.
             $this->api->put('/api/v1/users/me/ui-theme', ['theme' => $theme]);
         } catch (ApiException $e) {
-            $this->logger->warn('theme change failed', ['code' => $e->code()]);
+            $this->logger->warn('theme change failed', ['api_code' => $e->code()]);
             $this->flashDanger($this->apiFailureMessage($e));
 
             return $this->redirectBack();
@@ -264,7 +264,7 @@ final class AccountController extends Controller
                 'new_password' => $password,
             ]);
         } catch (ApiException $e) {
-            $this->logger->info('password change rejected', ['code' => $e->code(), 'status' => $e->status()]);
+            $this->logger->info('password change rejected', ['api_code' => $e->code(), 'status' => $e->status()]);
 
             return $this->passwordPage($this->apiFailureMessage($e));
         }
