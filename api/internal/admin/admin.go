@@ -50,6 +50,11 @@ type Handler struct {
 	// (mux.Handler) without duplicating the pattern table (REQ-API-163).
 	Handler *http.ServeMux
 
+	// Deleter completes project deletions in the background (REQ-EXP-055). New
+	// builds it; the process starts its Run (cmd/server), a test drives
+	// RunPending itself.
+	Deleter *ProjectDeleter
+
 	// SendMail overrides Mail.Send for tests; nil uses the configured relay.
 	SendMail func(to, subject, body string) error
 
@@ -75,6 +80,7 @@ func New(store *db.Store, cfg *config.Config, aw *audit.Writer, reg *metrics.Reg
 		resetSends: newAddressLimiter(),
 		lockouts:   newAuthLockout(),
 		assertions: newProviderVerifiers()}
+	h.Deleter = NewProjectDeleter(store, aw)
 	mux := http.NewServeMux()
 	h.registerAuth(mux)
 	h.registerSSO(mux) // sign-in for registered clients, Sequence K (§2.13)

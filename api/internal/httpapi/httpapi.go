@@ -31,6 +31,14 @@ import (
 // Technology_Stack_Design.md §5). reg instruments every mount but the docs
 // endpoints (REQ-API-163); nil leaves the chain exactly as it was.
 func NewMux(store *db.Store, cfg *config.Config, aw *audit.Writer, reg *metrics.Registry) http.Handler {
+	h, _ := NewMuxWithDeleter(store, cfg, aw, reg)
+	return h
+}
+
+// NewMuxWithDeleter is NewMux that also returns the administration handler's
+// project deleter, whose Run the server starts beside the listener: project
+// deletions complete in the background (REQ-EXP-055).
+func NewMuxWithDeleter(store *db.Store, cfg *config.Config, aw *audit.Writer, reg *metrics.Registry) (http.Handler, *admin.ProjectDeleter) {
 	mux := http.NewServeMux()
 
 	mux.Handle("GET /healthz", metrics.Middleware(reg, metrics.StaticRoute("/healthz"), healthHandler(store)))
@@ -49,7 +57,7 @@ func NewMux(store *db.Store, cfg *config.Config, aw *audit.Writer, reg *metrics.
 		rolloverGuard(aw, rateLimit(store, cfg, data.Limiter,
 			structureInvalidation(store, AdminBoundary(adminAPI.Handler, store, cfg, aw))))))
 
-	return mux
+	return mux, adminAPI.Deleter
 }
 
 // yearGuard is the part of *audit.Writer the rollover guard uses; a test can

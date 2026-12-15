@@ -618,7 +618,7 @@ Present on Overview (§6.1), below the mode card, **only** for `is_admin` (REQ-U
 - **Typed confirmation**: a text input `confirm_text` labelled "Type DELETE to confirm" (`required`, `pattern="DELETE"`, `autocomplete="off"`, `spellcheck="false"`), so the browser holds the submit until the exact word is there. `admin.js` (`data-clara-typed-confirm`) disables the **Delete project** button (`btn-danger`) until the field reads `DELETE`; without JavaScript the browser's own check still applies. The form also carries `data-clara-confirm` (§3.5) naming the project, so the confirm click in the modal is the last step. The word is the same in every UI language — it is what the user types, not a label — and only the label around it is translated.
 - **Server check**: PHP compares `confirm_text` with `DELETE` exactly (case-sensitive, nothing trimmed) and, on a mismatch, flashes the §3.4 line `endproject.delete_unconfirmed` and sends nothing to the API. The card's strings are the `endproject.*` keys.
 - **Action**: `POST /projects/{id}/overview?action=delete_project` → `DELETE /api/v1/projects/{id}`.
-- **Result**: on 200 the project no longer exists, so the redirect goes to the project overview (`/`) with a success line naming the deleted project and its record count. A refusal returns to Overview with the §3.4 line.
+- **Result**: on 202 the project is out of use at once and its data is removed in the background (REQ-EXP-055), so the redirect goes to the project overview (`/`) with the success line `endproject.deleted`, naming the project and its record count and saying that the data is being removed. A refusal returns to Overview with the §3.4 line.
 
 ### 6.6 Project mode (GD-20, REQ-UI-033)
 

@@ -839,7 +839,7 @@ describe('End of project card (§6.5, REQ-UI-084)', function (): void {
 
     it('deletes the project and leaves it for the project overview', function (): void {
         sign_in(['is_admin' => 1]);
-        api_route('/api/v1/projects/3', ['project_id' => 3, 'project_name' => '8DISC', 'records_deleted' => 42, 'values_deleted' => 1287]);
+        api_route('/api/v1/projects/3', ['project_id' => 3, 'project_name' => '8DISC', 'status' => 'deleting', 'records' => 42], 202);
 
         $response = m4_post('/projects/3/overview', ['confirm_text' => 'DELETE'], 'delete_project');
 
@@ -847,7 +847,7 @@ describe('End of project card (§6.5, REQ-UI-084)', function (): void {
         assert_same(null, m4_body('DELETE', '/api/v1/projects/3'), 'the call carries no body');
         assert_same('/', $response->headers()['Location']);
         assert_same('success', $_SESSION['_flash'][0]['level']);
-        assert_same('The project “8DISC” was deleted (42 records).', $_SESSION['_flash'][0]['text']);
+        assert_same('The project “8DISC” was deleted (42 records). It is no longer available; its data is being removed in the background.', $_SESSION['_flash'][0]['text']);
     });
 
     it('stays on Overview with the refusal when the API refuses', function (): void {

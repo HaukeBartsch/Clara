@@ -175,8 +175,11 @@ func (s *Store) CreateProject(ctx context.Context, p *Project) (int64, error) {
 // GetProject resolves a project by id; nil when there is no such row. Code
 // holding an open transaction uses GetProjectTx instead (see §10 of
 // Design/Database_Schema_Design.md).
+//
+// A project whose deletion is pending (REQ-DB-060, REQ-EXP-055) is out of use:
+// this and every other project-resolving read here leave it out.
 func (s *Store) GetProject(ctx context.Context, id int64) (*Project, error) {
-	return projectOrNil(s.DB.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id))
+	return projectOrNil(s.DB.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`+notDeleting, id))
 }
 
 // GetProjectTx is GetProject read inside tx. A transaction must not read
@@ -185,14 +188,14 @@ func (s *Store) GetProject(ctx context.Context, id int64) (*Project, error) {
 // the transaction is building — and on SQLite before WAL it could wait behind
 // the locks that same transaction holds.
 func (s *Store) GetProjectTx(ctx context.Context, tx *sql.Tx, id int64) (*Project, error) {
-	return projectOrNil(tx.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id))
+	return projectOrNil(tx.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE id = ?`+notDeleting, id))
 }
 
 // GetProjectByName resolves the unique project name (REQ-DB-006). nil when
 // no such project exists.
 func (s *Store) GetProjectByName(ctx context.Context, name string) (*Project, error) {
 	return projectOrNil(s.DB.QueryRowContext(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE project_name = ?`, name))
+		`SELECT `+projectColumns+` FROM projects WHERE project_name = ?`+notDeleting, name))
 }
 
 // GetProjectByNameTx is GetProjectByName read inside tx. A uniqueness check
@@ -201,7 +204,7 @@ func (s *Store) GetProjectByName(ctx context.Context, name string) (*Project, er
 // the check and the write it guards.
 func (s *Store) GetProjectByNameTx(ctx context.Context, tx *sql.Tx, name string) (*Project, error) {
 	return projectOrNil(tx.QueryRowContext(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE project_name = ?`, name))
+		`SELECT `+projectColumns+` FROM projects WHERE project_name = ?`+notDeleting, name))
 }
 
 // projectOrNil renders a one-row project query: no rows means "no such
@@ -218,7 +221,7 @@ func projectOrNil(row interface{ Scan(dest ...any) error }) (*Project, error) {
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects ORDER BY project_name`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE 1 = 1`+notDeleting+` ORDER BY project_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +280,10 @@ func (s *Store) UpdateProject(ctx context.Context, p *Project) error {
 
 // DeleteProjectTx removes the project with everything that belongs to it
 // (REQ-EXP-044, Data_Export_Anonymization_Design.md §7.5) inside the caller's
-// transaction, so the project_deleted audit entry commits with it (REQ-AUD-003).
+// transaction, all at once. The API no longer deletes this way — its DELETE takes
+// the project out of use and removes the data in batches (repo_project_deletion.go,
+// REQ-EXP-055), because one transaction over a large project holds the write lock
+// for minutes — so this is for tests and small fixtures.
 // The data plane goes first, with the end-provision delete statement
 // (PurgeProjectDataTx) — record_entities would otherwise be both deleted from
 // projects and nulled from dag_groups in one cascade. The project row follows,
@@ -315,9 +321,9 @@ func (s *Store) DeleteProjectTx(ctx context.Context, tx *sql.Tx, id int64) (reco
 
 // DeleteProject removes the project in a transaction of its own; see
 // DeleteProjectTx. It writes no audit entry, so it is for tests: the API's
-// DELETE endpoint uses DeleteProjectTx so that the deletion and its
-// project_deleted entry commit together (REQ-AUD-003) — and that entry is what
-// keeps the id from being handed out again on SQLite (REQ-DB-055, CreateProjectTx).
+// DELETE endpoint goes through StartProjectDeletionTx and FinishProjectDeletionTx,
+// whose audit entries are what keep the id from being handed out again on SQLite
+// (REQ-DB-055, CreateProjectTx).
 func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

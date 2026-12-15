@@ -649,7 +649,7 @@ The removed attributes — `end_provision`, the `option_*` flags, `agreed_to_end
 
 **`PUT /api/v1/projects/{id}`** — `project_admin` (an `is_admin` user is covered by REQ-AUTH-023). Body: any subset of the `POST` metadata fields — omitted fields are unchanged (idempotent, REQ-API-042) — plus `record_naming`, the project's record naming mode (`auto` | `manual`, REQ-DB-045; any other value → 400 `invalid_request`, REQ-API-151). A duplicate `project_name` → 409 `conflict`. 200 — the updated project object (same shape as `GET`, `permissions` included — REQ-API-126). Metadata changes are audit-logged with old and new values (`project_updated`, `Audit_Logging_Design.md` §3.3; REQ-API-052, REQ-API-043).
 
-**`DELETE /api/v1/projects/{id}`** — `is_admin`; deletes the whole project (REQ-API-187). Specified with the end-of-project actions in §4.20.
+**`DELETE /api/v1/projects/{id}`** — `is_admin`; takes the whole project out of use and deletes it in the background (REQ-API-187, REQ-EXP-055). Specified with the end-of-project actions in §4.20.
 
 ### 4.6 Members and Tokens (REQ-API-053…055, 102)
 
@@ -1276,17 +1276,17 @@ Audit: `project_ended` with the provision and the affected counts (`Audit_Loggin
 **`DELETE /api/v1/projects/{id}`** (REQ-API-187) — `is_admin` (otherwise 403 `forbidden`; a project's own `project_admin` is refused like every other non-administrator); unknown project → 404 `not_found`. No body. The rules are normative in `Data_Export_Anonymization_Design.md` §7.5:
 
 - Deletes the project with everything that belongs to it — structure, roles, memberships and their tokens, data access groups, an open staging set, and the record data — in any mode. The audit trail stays, keyed by the deleted id, which no later project receives (REQ-DB-055).
-- Atomicity: the deletion and its `project_deleted` audit row commit in one transaction.
+- Background removal (REQ-EXP-055): the call commits, in one transaction, the pending `project_deletions` row, the project's name placeholder, the removal of its memberships and tokens, and the `project_deletion_started` audit row, then answers 202. The Go API removes the record data in short batches and finishes with one transaction that removes the `projects` row and writes `project_deleted`; a pending deletion resumes when the API restarts.
 - No undo: the way back is an ODM export (`project_and_data`, §4.29) taken first and imported as a new project.
-- Afterwards the project answers 404 everywhere, and its project tokens are refused on the data API like any unknown token. The structure-invalidation middleware (`/api/v1/projects` prefix, non-GET) drops the cached dictionary of the deleted project.
+- From the 202 on the project answers 404 everywhere — a second `DELETE` included — and its project tokens are refused on the data API like any unknown token; its name is free for a new project at once. The structure-invalidation middleware (`/api/v1/projects` prefix, non-GET) drops the cached dictionary of the deleted project.
 
-200:
+202:
 
 ```json
-{ "project_id": 7, "project_name": "8DISC", "records_deleted": 42, "values_deleted": 1287 }
+{ "project_id": 7, "project_name": "8DISC", "status": "deleting", "records": 42 }
 ```
 
-`records_deleted` counts the project's `record_entities` rows and `values_deleted` its `data` rows at the moment of deletion. Audit: `project_deleted` with the project's name and mode and the two counts (`Audit_Logging_Design.md` §3.3).
+`records` counts the project's `record_entities` rows at the request. Audit: `project_deletion_started` with the project's name, mode and that count at the request, and `project_deleted` with the name, mode and the removed counts when the background removal completes (`Audit_Logging_Design.md` §3.3).
 
 ### 4.21 Project modes and staging (GD-20, REQ-API-105…111)
 
@@ -1667,7 +1667,7 @@ The normative endpoint → permission mapping is in `API_Endpoints_Requirements.
 | `GET/POST /api/v1/provider-roles`, `PUT/DELETE /api/v1/provider-roles/{id}` (§4.30, REQ-API-177/178) | `is_admin` |
 | `GET/PUT /i18n/strings` | `is_admin` |
 | `POST …/end-provision` (§4.20) | `is_admin` (BR-009) |
-| `DELETE /api/v1/projects/{id}` (§4.20, REQ-API-187) | `is_admin` (REQ-EXP-044) |
+| `DELETE /api/v1/projects/{id}` (§4.20, REQ-API-187) | `is_admin` (REQ-EXP-044/055) |
 | `GET …/mode` (§4.21) | data access ≥ `read_only` + visibility |
 | `PUT …/mode` (§4.21) | `is_admin` — `project_admin` is rejected (403) |
 | staging start/commit/discard (§4.21) | `project_admin` |

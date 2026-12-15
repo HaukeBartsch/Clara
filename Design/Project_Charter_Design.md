@@ -20,7 +20,7 @@ The area design documents remain normative within their own areas; this document
 
 ### 2.1 Component decomposition (normative)
 
-The system is exactly these four components and no others. There is no scheduler, message broker, or separate storage service (charter scope; ASM-TECH-1).
+The system is exactly these four components and no others. There is no scheduler, message broker, or separate storage service (charter scope; ASM-TECH-1). Work that an operator's request starts may continue inside the Go API after the answer — the batched removal of a deleted project (REQ-EXP-055) — with its state in a database row and a resume at the API's startup; that is part of the Go API, not a queue component, and nothing of it starts without the operator's request.
 
 | Component | Responsibility | Technology | Normative source |
 |---|---|---|---|

@@ -1,10 +1,12 @@
 package admin
 
-// Project deletion (§4.20, REQ-API-187, REQ-EXP-044,
-// Data_Export_Anonymization_Design §7.5): everything that belongs to the
-// project goes, in any mode and with a staging set open; the audit trail stays
-// and gains project_deleted; other projects and the user accounts are
-// untouched; is_admin only; one transaction; and the id is not handed out again.
+// Project deletion (§4.20, REQ-API-187, REQ-EXP-044/055,
+// Data_Export_Anonymization_Design §7.5): the call takes the project out of use
+// at once and answers 202; the deleter then removes everything that belongs to
+// the project in batches, in any mode and with a staging set open; the audit
+// trail stays and gains project_deletion_started and project_deleted; other
+// projects and the user accounts are untouched; is_admin only; a deletion cut
+// short resumes; and the id is not handed out again.
 
 import (
 	"context"
@@ -128,14 +130,55 @@ func TestDeleteProject(t *testing.T) {
 	}
 
 	rec = f.e.do(http.MethodDelete, "/api/v1/projects/"+itoa(f.pid), nil, admin)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("delete = %d %s, want 200", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("delete = %d %s, want 202", rec.Code, rec.Body.String())
 	}
 	var out map[string]any
 	f.e.decode(rec, &out)
 	if out["project_id"] != float64(f.pid) || out["project_name"] != "export" ||
-		out["records_deleted"] != float64(2) || out["values_deleted"] != float64(14) {
-		t.Fatalf("body = %s, want the project's id and name with 2 records and 14 values", rec.Body.String())
+		out["status"] != "deleting" || out["records"] != float64(2) {
+		t.Fatalf("body = %s, want the project's id and name, status deleting and 2 records", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "very private") {
+		t.Errorf("the answer carries a stored value")
+	}
+
+	// Before the deleter has run, the project is already out of use: the data is
+	// still there, but nothing reaches the project any more (REQ-EXP-055).
+	if n := countWhere(t, f.e.Store, `SELECT COUNT(*) FROM data WHERE project_id = ?`, f.pid); n != 14 {
+		t.Errorf("data rows right after the request = %d, want the 14 still stored", n)
+	}
+	if rec := f.e.do(http.MethodGet, "/api/v1/projects/"+itoa(f.pid), nil, admin); rec.Code != http.StatusNotFound {
+		t.Errorf("GET while pending = %d, want 404", rec.Code)
+	}
+	if rec := f.e.do(http.MethodDelete, "/api/v1/projects/"+itoa(f.pid), nil, admin); rec.Code != http.StatusNotFound {
+		t.Errorf("second delete while pending = %d, want 404", rec.Code)
+	}
+	if list, err := f.e.Store.ListProjects(ctx); err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	} else {
+		for _, p := range list {
+			if p.ID == f.pid {
+				t.Errorf("ListProjects still lists the pending project as %q", p.ProjectName)
+			}
+		}
+	}
+	if p, err := f.e.Store.GetProjectByName(ctx, "export"); err != nil || p != nil {
+		t.Errorf("GetProjectByName(export) = %v (%v), want nil while pending", p, err)
+	}
+	if n := countWhere(t, f.e.Store, `SELECT COUNT(*) FROM user_projects WHERE token = ?`, "tok-owner@example.org"); n != 0 {
+		t.Errorf("the member's project token outlived the request")
+	}
+	_, started := f.lastAudit(t, audit.ProjectDeletionStarted)
+	if started["project_name"] != "export" || started["mode"] != "production" || started["records"] != float64(2) {
+		t.Errorf("project_deletion_started details = %v, want name, mode and the record count", started)
+	}
+	if n := countWhere(t, f.e.Store, `SELECT COUNT(*) FROM audit_events WHERE event_type = ?`, audit.ProjectDeleted); n != 0 {
+		t.Errorf("project_deleted written before the removal completed")
+	}
+
+	if err := f.e.Handler.Deleter.RunPending(ctx); err != nil {
+		t.Fatalf("RunPending: %v", err)
 	}
 
 	// Nothing of the project is left in any table that names it …
@@ -190,8 +233,10 @@ func TestDeleteProject(t *testing.T) {
 		d["records_deleted"] != float64(2) || d["values_deleted"] != float64(14) {
 		t.Errorf("audit details = %v, want name, mode and both counts", d)
 	}
-	if strings.Contains(rec.Body.String(), "very private") {
-		t.Errorf("the answer carries a stored value")
+	var actor int64
+	if err := f.e.Store.DB.QueryRow(`SELECT user_id FROM audit_events WHERE event_type = ?`,
+		audit.ProjectDeleted).Scan(&actor); err != nil || actor != admin.ID {
+		t.Errorf("project_deleted user_id = %d (%v), want the requesting administrator %d", actor, err, admin.ID)
 	}
 
 	// The project is gone for every later call.
@@ -251,9 +296,20 @@ func TestDeleteProjectStaysInsideItsTransaction(t *testing.T) {
 	rec := mustComplete(t, "project delete", func() *httptest.ResponseRecorder {
 		return f.e.do(http.MethodDelete, "/api/v1/projects/"+itoa(f.pid), nil, admin)
 	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("delete with a one-connection pool = %d %s — the deletion reads outside its transaction",
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("delete with a one-connection pool = %d %s — the request reads outside its transaction",
 			rec.Code, rec.Body.String())
+	}
+	var err error
+	mustComplete(t, "background removal", func() *httptest.ResponseRecorder {
+		err = f.e.Handler.Deleter.RunPending(context.Background())
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("RunPending with a one-connection pool: %v — a batch reads outside its transaction", err)
+	}
+	if n := countWhere(t, f.e.Store, `SELECT COUNT(*) FROM projects WHERE id = ?`, f.pid); n != 0 {
+		t.Errorf("projects row survived the background removal")
 	}
 }
 
@@ -269,8 +325,11 @@ func TestDeleteProjectIDNotReused(t *testing.T) {
 	if rec := f.e.do(http.MethodPost, path+"/end-provision", map[string]string{"provision": "delete"}, admin); rec.Code != http.StatusOK {
 		t.Fatalf("end provision = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := f.e.do(http.MethodDelete, path, nil, admin); rec.Code != http.StatusOK {
+	if rec := f.e.do(http.MethodDelete, path, nil, admin); rec.Code != http.StatusAccepted {
 		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
+	}
+	if err := f.e.Handler.Deleter.RunPending(context.Background()); err != nil {
+		t.Fatalf("RunPending: %v", err)
 	}
 
 	next := f.e.mustProject("next")
@@ -285,5 +344,118 @@ func TestDeleteProjectIDNotReused(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("end provision of the new project = %d %s, want 200 — not the deleted project's 409",
 			rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeleteProjectInBatches deletes a project large enough for many batches,
+// stops the deleter partway as a stopped process would, and resumes it: the
+// project stays out of use in between, its name is free at once, nothing of it
+// is left afterwards, and project_deleted counts every batch (REQ-EXP-055,
+// REQ-AUD-038).
+func TestDeleteProjectInBatches(t *testing.T) {
+	e := newEnv(t)
+	admin := e.mustAdmin("admin@example.org")
+	ctx := context.Background()
+	pid := e.mustProject("big")
+	keep := e.mustProject("keep")
+
+	const records, perRecord = 1200, 5
+	tx, err := e.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r := 0; r < records; r++ {
+		rid := "REC" + itoa(int64(100000+r))
+		if _, err := tx.ExecContext(ctx, `INSERT INTO record_entities (project_id, record_id, created_at) VALUES (?, ?, '2026-12-15 00:00:00')`, pid, rid); err != nil {
+			t.Fatal(err)
+		}
+		for v := 0; v < perRecord; v++ {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO data (project_id, record_id, unique_event_name, repeating_instrument, repeating_instance_number, field_name, value)
+				VALUES (?, ?, 'baseline_arm_1', '', 1, ?, 'x')`, pid, rid, "f"+itoa(int64(v))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Values of a record that has no entity: the batches reach them through data.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO data (project_id, record_id, unique_event_name, repeating_instrument, repeating_instance_number, field_name, value)
+		VALUES (?, 'ORPHAN', 'baseline_arm_1', '', 1, 'f0', 'x'), (?, 'KEEP-1', 'baseline_arm_1', '', 1, 'f0', 'x')`, pid, keep); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := e.do(http.MethodDelete, "/api/v1/projects/"+itoa(pid), nil, admin)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("delete = %d %s, want 202", rec.Code, rec.Body.String())
+	}
+
+	// A batch never touches a project in use.
+	if _, _, more, err := e.Store.DeleteProjectBatch(ctx, keep, 10); err != nil || more {
+		t.Fatalf("batch on a project in use = more %v (%v), want nothing done", more, err)
+	}
+
+	// Three batches by hand, then a stop: the project stays out of use.
+	for i := 0; i < 3; i++ {
+		if _, _, more, err := e.Store.DeleteProjectBatch(ctx, pid, 100); err != nil || !more {
+			t.Fatalf("batch %d = more %v (%v)", i, more, err)
+		}
+	}
+	if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM record_entities WHERE project_id = ?`, pid); n != records-300 {
+		t.Fatalf("records left after three batches of 100 = %d, want %d", n, records-300)
+	}
+	if rec := e.do(http.MethodGet, "/api/v1/projects/"+itoa(pid), nil, admin); rec.Code != http.StatusNotFound {
+		t.Errorf("GET of a half-deleted project = %d, want 404", rec.Code)
+	}
+
+	// The name is free while the deletion is pending.
+	again := e.mustProject("big")
+	if again == pid {
+		t.Fatalf("new project took the pending project's id")
+	}
+
+	// The resumed run completes it.
+	e.Handler.Deleter.MinPause = 0
+	if err := e.Handler.Deleter.RunPending(ctx); err != nil {
+		t.Fatalf("RunPending: %v", err)
+	}
+	for _, table := range []string{"projects", "project_deletions"} {
+		col := "project_id"
+		if table == "projects" {
+			col = "id"
+		}
+		if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM `+table+` WHERE `+col+` = ?`, pid); n != 0 {
+			t.Errorf("%s keeps the deleted project", table)
+		}
+	}
+	for _, table := range []string{"data", "record_entities"} {
+		if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM `+table+` WHERE project_id = ?`, pid); n != 0 {
+			t.Errorf("%s keeps %d rows of the deleted project", table, n)
+		}
+	}
+	if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM data WHERE project_id = ?`, keep); n != 1 {
+		t.Errorf("the other project's values = %d, want its 1", n)
+	}
+	if p, err := e.Store.GetProject(ctx, again); err != nil || p == nil || p.ProjectName != "big" {
+		t.Errorf("the new project named big = %v (%v), want it kept", p, err)
+	}
+
+	var details string
+	if err := e.Store.DB.QueryRow(`SELECT details FROM audit_events WHERE event_type = ? AND project_id = ?`,
+		audit.ProjectDeleted, pid).Scan(&details); err != nil {
+		t.Fatalf("project_deleted entry: %v", err)
+	}
+	for _, want := range []string{`"project_name":"big"`, `"records_deleted":1200`, `"values_deleted":6001`} {
+		if !strings.Contains(details, want) {
+			t.Errorf("project_deleted details %s lack %s", details, want)
+		}
+	}
+
+	// Nothing is pending, so a further run does nothing.
+	if err := e.Handler.Deleter.RunPending(ctx); err != nil {
+		t.Fatalf("second RunPending: %v", err)
+	}
+	if n := countWhere(t, e.Store, `SELECT COUNT(*) FROM audit_events WHERE event_type = ?`, audit.ProjectDeleted); n != 1 {
+		t.Errorf("project_deleted entries = %d, want 1", n)
 	}
 }

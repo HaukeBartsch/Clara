@@ -956,11 +956,11 @@
       "delete": {
         "tags": ["Admin: Projects"],
         "operationId": "deleteProject",
-        "summary": "Delete a whole project (REQ-API-187, REQ-EXP-044)",
-        "description": "`is_admin` only — a project's own `project_admin` is refused (403). Deletes the project with everything that belongs to it — structure, roles, memberships and their tokens, data access groups, an open staging set and every stored record value — in any mode. Irreversible: no copy is kept; export the project as CDISC ODM (`project_and_data`) first and import that file to create it again. The audit trail stays: the deletion and its `project_deleted` entry commit in one transaction under the deleted id, which no later project receives (REQ-DB-055). Afterwards every call naming the project answers 404 and its tokens are refused on the data API.",
+        "summary": "Delete a whole project in the background (REQ-API-187, REQ-EXP-044/055)",
+        "description": "`is_admin` only — a project's own `project_admin` is refused (403). Deletes the project with everything that belongs to it — structure, roles, memberships and their tokens, data access groups, an open staging set and every stored record value — in any mode. Irreversible: no copy is kept; export the project as CDISC ODM (`project_and_data`) first and import that file to create it again. The call takes the project out of use in one short transaction with its `project_deletion_started` audit entry and answers 202: from then on every call naming the project answers 404 (a second DELETE included), its tokens are refused on the data API, and its name is free for a new project. The API then removes the record data in short batches and finishes with one transaction that removes the project and writes `project_deleted` with the removed counts; a pending deletion resumes when the API restarts. The audit trail stays under the deleted id, which no later project receives (REQ-DB-055).",
         "parameters": [ { "$ref": "#/components/parameters/ProjectId" } ],
         "responses": {
-          "200": { "description": "The deleted project and what went with it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectDeleteResult" }, "example": { "project_id": 7, "project_name": "8DISC", "records_deleted": 42, "values_deleted": 1287 } } } },
+          "202": { "description": "The project is out of use; its data is being removed in the background.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectDeleteResult" }, "example": { "project_id": 7, "project_name": "8DISC", "status": "deleting", "records": 42 } } } },
           "401": { "$ref": "#/components/responses/UnauthorizedServiceToken" },
           "403": { "$ref": "#/components/responses/AdminForbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }
@@ -3775,12 +3775,12 @@
       },
       "ProjectDeleteResult": {
         "type": "object",
-        "required": ["project_id", "project_name", "records_deleted", "values_deleted"],
+        "required": ["project_id", "project_name", "status", "records"],
         "properties": {
           "project_id": { "type": "integer", "description": "The deleted id; the audit trail keeps it, no later project receives it." },
           "project_name": { "type": "string" },
-          "records_deleted": { "type": "integer", "description": "The project's records (`record_entities` rows) at the moment of deletion." },
-          "values_deleted": { "type": "integer", "description": "The project's stored values (`data` rows) at the moment of deletion." }
+          "status": { "type": "string", "enum": ["deleting"], "description": "The record data is being removed in the background; `project_deleted` in the audit trail marks the end." },
+          "records": { "type": "integer", "description": "The project's records (`record_entities` rows) at the request." }
         }
       },
       "EndProvisionResult": {

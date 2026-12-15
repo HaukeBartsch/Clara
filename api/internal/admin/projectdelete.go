@@ -1,16 +1,18 @@
 package admin
 
 // DELETE /api/v1/projects/{id} (API_Endpoints_Design.md §4.20, REQ-API-187,
-// REQ-EXP-044): removes the whole project — structure, roles, memberships and
-// their tokens, data access groups, an open staging set and every stored record
-// value — in any mode. is_admin only, like the end provision beside it
-// (Data_Export_Anonymization_Design.md §7.5). The audit trail stays: the
-// project_deleted entry commits with the deletion, under the deleted id, which
-// no later project receives (REQ-DB-055).
+// REQ-EXP-044/055): removes the whole project — structure, roles, memberships
+// and their tokens, data access groups, an open staging set and every stored
+// record value — in any mode. is_admin only, like the end provision beside it
+// (Data_Export_Anonymization_Design.md §7.5).
+//
+// The call takes the project out of use in one short transaction with its
+// project_deletion_started entry and answers 202; the ProjectDeleter removes the
+// record data in batches and writes project_deleted when it removes the projects
+// row. The audit trail stays under the deleted id, which no later project
+// receives (REQ-DB-055).
 
 import (
-	"database/sql"
-	"errors"
 	"net/http"
 
 	"csms/api/internal/audit"
@@ -32,10 +34,11 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	// Every read below is on the transaction: the deletion, the facts its audit
-	// entry records and the entry itself are one unit (REQ-AUD-003). The audit
-	// year is provisioned before the handler runs (httpapi.rolloverGuard) — see
-	// endprovision.go for why no EnsureYear call may appear in here.
+	// Every read below is on the transaction: taking the project out of use, the
+	// facts its audit entry records and the entry itself are one unit
+	// (REQ-AUD-003). The audit year is provisioned before the handler runs
+	// (httpapi.rolloverGuard) — see endprovision.go for why no EnsureYear call may
+	// appear in here.
 	tx, err := h.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		errInternal(w)
@@ -43,6 +46,8 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
+	// A project whose deletion is already pending reads as absent, so a second
+	// call answers 404 like one after the deletion has completed.
 	p, err := h.Store.GetProjectTx(ctx, tx, projectID)
 	if err != nil {
 		errInternal(w)
@@ -53,26 +58,21 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, values, err := h.Store.DeleteProjectTx(ctx, tx, projectID)
-	if errors.Is(err, sql.ErrNoRows) {
-		errNotFound(w) // removed by a concurrent call between the read and the delete
-		return
-	}
+	records, err := h.Store.StartProjectDeletionTx(ctx, tx, p, u.ID, u.Email)
 	if err != nil {
 		errInternal(w)
 		return
 	}
 
-	// The entry names the project and what went with it, never a stored value
-	// (REQ-AUD-038); the project column keeps the deleted id.
+	// The entry names the project, never a stored value (REQ-AUD-040); the project
+	// column keeps the id, under which project_deleted follows (REQ-AUD-038).
 	if err := h.Audit.InsertTx(ctx, tx, audit.Entry{
-		EventType: audit.ProjectDeleted, Source: audit.SourceUI,
+		EventType: audit.ProjectDeletionStarted, Source: audit.SourceUI,
 		UserID: u.ID, Email: u.Email, ProjectID: projectID,
 		Details: map[string]any{
-			"project_name":    p.ProjectName,
-			"mode":            p.Mode,
-			"records_deleted": records,
-			"values_deleted":  values,
+			"project_name": p.ProjectName,
+			"mode":         p.Mode,
+			"records":      records,
 		},
 	}); err != nil {
 		errInternal(w)
@@ -82,11 +82,12 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 		errInternal(w)
 		return
 	}
+	h.Deleter.Wake()
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"project_id":      projectID,
-		"project_name":    p.ProjectName,
-		"records_deleted": records,
-		"values_deleted":  values,
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"project_id":   projectID,
+		"project_name": p.ProjectName,
+		"status":       "deleting",
+		"records":      records,
 	})
 }

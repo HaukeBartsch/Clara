@@ -295,8 +295,9 @@ final class ProjectController extends ProjectPageController
      * POST /projects/{id}/overview?action=delete_project — `DELETE /api/v1/projects/{id}`
      * (is_admin, REQ-EXP-044). Nothing reaches the API unless the administrator typed the
      * confirmation word exactly — the browser checks it too, but this is the check that holds
-     * (§6.5, REQ-UI-084). After the deletion the project is gone, so the redirect leaves it for
-     * the project overview; a refusal stays on Overview with the §3.4 line.
+     * (§6.5, REQ-UI-084). The API answers 202 once the project is out of use and removes its
+     * data in the background (REQ-EXP-055), so the redirect leaves it for the project overview;
+     * a refusal stays on Overview with the §3.4 line.
      */
     public function deleteProject(): Response
     {
@@ -319,7 +320,7 @@ final class ProjectController extends ProjectPageController
 
         $this->flashSuccess($this->i18n->t('endproject.deleted', [
             'name' => (string) ($answer['project_name'] ?? ''),
-            'records' => (string) (int) ($answer['records_deleted'] ?? 0),
+            'records' => (string) (int) ($answer['records'] ?? 0),
         ]));
 
         return Response::redirect('/');

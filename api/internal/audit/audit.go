@@ -83,6 +83,8 @@ const (
 	MappingUpdated      = "mapping_updated"
 	ProjectEnded        = "project_ended"
 	ProjectDeleted      = "project_deleted" // REQ-AUD-038: the whole project removed (REQ-EXP-044); its trail stays
+	// REQ-AUD-040: a deletion requested; the project is out of use and its data goes in the background (REQ-EXP-055)
+	ProjectDeletionStarted = "project_deletion_started"
 
 	// §3.4 administration events (REQ-AUD-012)
 	UserCreated       = "user_created"

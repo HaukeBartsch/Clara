@@ -85,7 +85,20 @@ func run() error {
 		return fmt.Errorf("audit rollover: %w", err)
 	}
 
-	mux := httpapi.NewMux(store, cfg, aw, reg)
+	mux, deleter := httpapi.NewMuxWithDeleter(store, cfg, aw, reg)
+
+	// Project deletions complete in the background (REQ-EXP-055): pending ones
+	// left by a stopped process resume now, new ones as they are requested. On
+	// shutdown a batch in flight rolls back and resumes at the next start.
+	deleterDone := make(chan struct{})
+	go func() {
+		defer close(deleterDone)
+		deleter.Run(ctx)
+	}()
+	defer func() {
+		stop() // ends Run on every way out, not only on a signal
+		<-deleterDone
+	}() // runs before store.Close, which an earlier defer runs
 
 	srv := &http.Server{
 		Addr:              cfg.APIAddr,

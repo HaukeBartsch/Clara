@@ -1155,7 +1155,7 @@ return [
     'endproject.delete_submit' => 'Delete project',
     'endproject.delete_confirm' => 'Delete the project “{name}” with all its data? This cannot be undone.',
     'endproject.delete_unconfirmed' => 'Type {word} to confirm the deletion — nothing was deleted.',
-    'endproject.deleted' => 'The project “{name}” was deleted ({records} records).',
+    'endproject.deleted' => 'The project “{name}” was deleted ({records} records). It is no longer available; its data is being removed in the background.',
 
     // --- M4: staging (§6.7, REQ-UI-034) and analysis-mode edits (§6.8, REQ-UI-037) ---
     'staging.closed' => 'The project is in production: setup changes are staged first and become active together when committed.',
