@@ -26,7 +26,8 @@ final class AssistantController extends Controller
             $body = '';
         }
 
-        $answer = (new Server(new Tools($this->api, $this->logger)))->handle($body);
+        $tools = new Tools($this->api, $this->logger, $this->config->assistantAllowWrite);
+        $answer = (new Server($tools))->handle($body);
         if ($answer['payload'] === null) {
             return Response::html('', $answer['status']);
         }

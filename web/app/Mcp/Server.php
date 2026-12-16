@@ -63,7 +63,7 @@ final class Server
 
             case 'tools/list':
                 $tools = [];
-                foreach ($this->tools->definitions() as $definition) {
+                foreach ($this->tools->offered() as $definition) {
                     unset($definition['x_mode']); // the gate is server-side; the list is protocol shape
                     $tools[] = $definition;
                 }

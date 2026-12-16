@@ -166,6 +166,13 @@ final class Config
     public bool $oidcSingleSignOut = false;
 
     /**
+     * Whether the Clara assistant may change anything on this installation
+     * (`ASSISTANT_ALLOW_WRITE`, REQ-CFG-046, REQ-AI-017). Off, no session can switch to
+     * read-write and the MCP dispatcher refuses every write tool, whatever the session flag says.
+     */
+    public bool $assistantAllowWrite = true;
+
+    /**
      * How long a fetched provider key set may be reused before a scheduled refetch
      * (`OAUTH2_JWKS_TTL`, REQ-CFG-035). The API enforces it; the web layer reads it only to
      * report the gate it configures, so an administrator sees one number for both components.
@@ -423,6 +430,14 @@ final class Config
             $errors[] = "OIDC_SINGLE_SIGN_OUT must be 0 or 1, got '{$sso}' (REQ-CFG-036)";
         }
         $c->oidcSingleSignOut = $sso === '1';
+
+        // --- the assistant's write switch (REQ-CFG-046) ---
+        // 0 or 1 and nothing else: a value meant to forbid changes must not quietly read as allowing them.
+        $assistantWrite = $get('ASSISTANT_ALLOW_WRITE', '1');
+        if (!in_array($assistantWrite, ['0', '1'], true)) {
+            $errors[] = "ASSISTANT_ALLOW_WRITE must be 0 or 1, got '{$assistantWrite}' (REQ-CFG-046)";
+        }
+        $c->assistantAllowWrite = $assistantWrite !== '0';
 
         // --- post-logout landing page (REQ-CFG-043) ---
         // An https address elsewhere, or a path on this site; anything else refuses startup,
@@ -853,6 +868,7 @@ final class Config
             'TRUSTED_PROXY_CIDRS',
             'OIDC_SINGLE_SIGN_OUT',
             'LOGOUT_LANDING_URL',
+            'ASSISTANT_ALLOW_WRITE',
         ];
         for ($n = 1; $n <= self::SOURCE_INDEX_MAX; $n++) {
             $keys[] = "OAUTH2_{$n}_ISSUER";

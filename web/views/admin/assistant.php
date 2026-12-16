@@ -10,6 +10,8 @@
 use Clara\View;
 
 $writeMode = !empty($writeMode);
+// ASSISTANT_ALLOW_WRITE (REQ-AI-017); absent means the default, writes allowed.
+$writesAllowed = !isset($writesAllowed) || $writesAllowed;
 $modelInstalled = !empty($modelInstalled);
 ?>
 <h1 class="h4 mb-3"><?= View::e($view->t('admin.assistant.title')) ?></h1>
@@ -26,6 +28,14 @@ $modelInstalled = !empty($modelInstalled);
     <!-- The read-write switch (REQ-AI-006): a plain form POST, PRG like every other Control
          Panel mutation. The server refuses write tools while the flag is off regardless of
          what this control shows. -->
+<?php if (!$writesAllowed): ?>
+    <!-- Writes are switched off for the installation (ASSISTANT_ALLOW_WRITE=0, REQ-AI-017): no
+         switch to offer, and the dispatcher refuses every write tool. -->
+    <div class="d-flex align-items-center gap-2 mb-0" data-clara-as-writes-disabled>
+        <span class="badge text-bg-secondary"><?= View::e($view->t('admin.assistant.mode.badge_read')) ?></span>
+        <span class="small text-body-secondary"><?= View::e($view->t('admin.assistant.mode.disabled')) ?></span>
+    </div>
+<?php else: ?>
     <form method="post" action="/admin?action=assistant_mode" class="d-flex align-items-center gap-2 mb-0">
         <?= $view->csrfField() ?>
         <input type="hidden" name="mode" value="<?= $writeMode ? 'read' : 'write' ?>">
@@ -36,6 +46,7 @@ $modelInstalled = !empty($modelInstalled);
             <?= View::e($view->t($writeMode ? 'admin.assistant.mode.turn_off' : 'admin.assistant.mode.turn_on')) ?>
         </button>
     </form>
+<?php endif; ?>
 
     <span class="small text-body-secondary" data-clara-as-status>
         <?= View::e($view->t('admin.assistant.status.idle')) ?>

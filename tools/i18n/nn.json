@@ -414,6 +414,7 @@
     "admin.assistant.mode.turn_off": "Attende til skriveverna",
     "admin.assistant.mode.on": "Assistenten kan no gjere endringar; kvar endring ber framleis om stadfesting frå deg først, og API-et kontrollerer rettane som alltid.",
     "admin.assistant.mode.off": "Assistenten er attende i skriveverna modus: endringsverktøy blir avviste på tenaren.",
+    "admin.assistant.mode.disabled": "Endringar via assistenten er slått av på denne installasjonen (ASSISTANT_ALLOW_WRITE=0), så assistenten kan berre lese.",
     "admin.assistant.placeholder": "Spør om eit prosjekt, dataa i det, eller skildre ei endring…",
     "admin.assistant.hint": "Enter sender meldinga; Shift+Enter gir ny linje.",
     "admin.assistant.new_chat": "Ny samtale",

@@ -1499,7 +1499,10 @@ final class ControlPanelController extends Controller
     private function assistantPage(): Response
     {
         return $this->section('assistant', 'admin/assistant', 'admin.assistant.title', [
-            'writeMode' => Session::assistantWriteMode(),
+            // With writes switched off for the installation the page is read-only whatever an
+            // earlier switch left in the session (REQ-AI-017).
+            'writeMode' => $this->config->assistantAllowWrite && Session::assistantWriteMode(),
+            'writesAllowed' => $this->config->assistantAllowWrite,
             'modelInstalled' => $this->modelArtifactsInstalled(),
         ], [
             'scripts' => ['/assets/vendor/d3/d3.v7.min.js', '/assets/js/assistant.js'],
@@ -1608,6 +1611,14 @@ final class ControlPanelController extends Controller
      */
     public function setAssistantMode(): Response
     {
+        // ASSISTANT_ALLOW_WRITE=0 (REQ-AI-017): the switch only ever turns writes off.
+        if (!$this->config->assistantAllowWrite) {
+            Session::setAssistantWriteMode(false);
+            $this->flashDanger($this->i18n->t('admin.assistant.mode.disabled'));
+
+            return $this->toSection('assistant');
+        }
+
         $on = $this->request->field('mode') === 'write';
         Session::setAssistantWriteMode($on);
         $this->flashSuccess($this->i18n->t($on ? 'admin.assistant.mode.on' : 'admin.assistant.mode.off'));

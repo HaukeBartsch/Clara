@@ -414,6 +414,7 @@
     "admin.assistant.mode.turn_off": "Tilbake til skrivebeskyttet",
     "admin.assistant.mode.on": "Assistenten kan nå gjøre endringer; hver endring ber fortsatt om bekreftelse fra deg først, og API-et kontrollerer rettighetene som alltid.",
     "admin.assistant.mode.off": "Assistenten er tilbake i skrivebeskyttet modus: endringsverktøy blir avvist på serveren.",
+    "admin.assistant.mode.disabled": "Endringer via assistenten er slått av på denne installasjonen (ASSISTANT_ALLOW_WRITE=0); den kan bare lese.",
     "admin.assistant.placeholder": "Spør om et prosjekt, dataene i det, eller beskriv en endring…",
     "admin.assistant.hint": "Enter sender meldingen; Shift+Enter gir ny linje.",
     "admin.assistant.new_chat": "Ny samtale",

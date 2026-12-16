@@ -796,6 +796,14 @@ server {
         expires 1d;
         add_header Strict-Transport-Security "max-age=31536000" always;
         add_header X-Content-Type-Options "nosniff" always;
+
+        # ES modules (the assistant's web-llm.mjs): the mime.types of older nginx (1.20 on
+        # RHEL 9) has no .mjs, the file would go out as text/plain or octet-stream, and under
+        # nosniff the browser refuses to run it as a module. Inherits alias, expires and headers.
+        location ~ \.mjs$ {
+            types { }
+            default_type "text/javascript; charset=utf-8";
+        }
     }
     # CLARA's own scripts and styles change with every deployment, while pages are
     # never cached: browsers must revalidate them (a cheap 304 via ETag) or a
@@ -946,6 +954,8 @@ curl -sk -o /dev/null -w '%{http_code}\n' $H/                               # 30
 curl -sk -o /dev/null -w '%{http_code} %{content_type}\n' \
      $H/assets/vendor/bootstrap/bootstrap.min.css                           # 200 text/css
 curl -sk -o /dev/null -D - $H/assets/app.js | grep -i '^cache-control'     # Cache-Control: no-cache
+curl -sk -o /dev/null -w '%{http_code} %{content_type}\n' \
+     $H/assets/vendor/webllm/web-llm.mjs                                    # 200 text/javascript (not text/plain)
 curl -sk -w ' [%{http_code}]\n' -X POST -d token=0000 -d content=version $H/api/   # Invalid token [401] (from the API)
 curl -sk -o /dev/null -w '%{http_code}\n' $H/api/                           # 403 (GET refused)
 curl -sk -o /dev/null -w '%{http_code}\n' $H/api/v1/health                  # 404 (admin API hidden)
@@ -1014,7 +1024,7 @@ the model files, which are not in git. `tools/fetch_assistant_model.sh` pulls th
 everything else works (`Design/AI_Assistant_Design.md` §5).
 
 When the server is set up remotely, or the copy has to pass a channel with a file-size limit, let the
-script build a transfer package instead. Every compressed part is at most 2 GB (`PACKAGE_MAX_BYTES`
+script build a transfer package instead. Every compressed part is at most 1 GB (`PACKAGE_MAX_BYTES`
 changes the limit) and unpacks on its own:
 
 ```console
@@ -1047,6 +1057,18 @@ is produced once, reviewed like any other pinned dependency (REQ-TECH-021), and 
 The same hashes are written into `app-config.json` as the engine's own `integrity` record, so the check
 repeats in the browser on every load: a model directory modified after install fails with an
 `IntegrityError` instead of executing.
+
+The assistant starts read-only in every session, and an administrator can switch their own session
+to read-write with **Enable changes**. To keep it read-only for everyone, set this in
+`/opt/clara/.env` and run `systemctl reload php-fpm`. Only the web layer reads it, so the API needs no restart:
+
+```bash
+ASSISTANT_ALLOW_WRITE=0     # default 1; anything but 0 or 1 refuses startup
+```
+
+With `0` the Assistant page offers no **Enable changes** button, the model is offered only the read
+tools, and the server refuses every change tool, including in a session that was switched to
+read-write before the setting changed (REQ-CFG-046, REQ-AI-017).
 
 ### 14.2 Signing in to other applications with CLARA (optional)
 

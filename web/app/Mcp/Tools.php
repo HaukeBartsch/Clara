@@ -42,10 +42,33 @@ final class Tools
         'participant_names', 'record_naming', 'description',
     ];
 
+    /**
+     * @param bool $writesAllowed the installation's `ASSISTANT_ALLOW_WRITE` (REQ-AI-017): false
+     *                            refuses every write tool before the session flag is consulted
+     */
     public function __construct(
         private readonly ApiClient $api,
-        private readonly Logger $logger
+        private readonly Logger $logger,
+        private readonly bool $writesAllowed = true
     ) {}
+
+    /**
+     * The tools `tools/list` offers: all of them, or only the read tools when the installation
+     * switched writes off (REQ-AI-017). Offering is not permitting — `call()` gates either way.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function offered(): array
+    {
+        if ($this->writesAllowed) {
+            return $this->definitions();
+        }
+
+        return array_values(array_filter(
+            $this->definitions(),
+            static fn (array $definition): bool => $definition['x_mode'] !== 'write'
+        ));
+    }
 
     /**
      * The MCP tool definitions for `tools/list`. Descriptions are written to steer a small
@@ -157,6 +180,10 @@ final class Tools
             return self::failure('unknown_tool', 'There is no tool named "' . $name . '".');
         }
 
+        if ($definition['x_mode'] === 'write' && !$this->writesAllowed) {
+            return self::failure('writes_disabled',
+                'Changes through the assistant are switched off on this installation (ASSISTANT_ALLOW_WRITE=0), so this change was refused. Tell the administrator to make it in CLARA directly.');
+        }
         if ($definition['x_mode'] === 'write' && !Session::assistantWriteMode()) {
             return self::failure('read_only',
                 'The assistant session is in read-only mode, so this change was refused. Ask the administrator to enable read-write mode on the Assistant page first.');

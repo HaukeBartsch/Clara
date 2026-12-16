@@ -132,6 +132,12 @@ const RULES: Rule[] = [
     apache: ['Cache-Control "public, max-age=86400"', 'Cache-Control "no-cache"'],
   },
   {
+    id: "es-modules-are-javascript",
+    why: "a vendored .mjs (web-llm) is served as JavaScript, which older mime.types do not know; under nosniff a module served as text/plain does not run",
+    nginx: ["location ~ \\.mjs$ { types { } default_type \"text/javascript; charset=utf-8\";"],
+    apache: ['AddType "text/javascript; charset=utf-8" .mjs'],
+  },
+  {
     id: "pages-go-to-front-controller",
     why: "every page is index.php; a real file is itself (REQ-UI-044 routing)",
     nginx: ["try_files $uri /index.php$is_args$args;"],
@@ -349,6 +355,14 @@ test.describe("front-door contract (INSTALL.md §13.1)", () => {
     const own = await request.get(at("/assets/app.js"))
     expect(own.status()).toBe(200)
     expect(own.headers()["cache-control"] ?? "").toContain("no-cache")
+  })
+
+  test("the assistant's ES module is served as JavaScript", async ({ request }) => {
+    // A module script is refused under nosniff unless its type is JavaScript, and older
+    // mime.types files have no .mjs entry (INSTALL.md §11.2, §11.3).
+    const module = await request.get(at("/assets/vendor/webllm/web-llm.mjs"))
+    expect(module.status()).toBe(200)
+    expect(module.headers()["content-type"] ?? "").toMatch(/^(text|application)\/javascript/)
   })
 })
 

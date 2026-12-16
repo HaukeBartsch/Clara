@@ -45,7 +45,12 @@ before the controller (REQ-UI-005), and the Accept split delivers the request to
 Each tool: `name`, `description` (written to steer a small tool-calling model), `inputSchema`
 (JSON Schema draft-07 subset), `mode` ∈ read|write. The dispatcher checks the session's write flag
 before executing any `write` tool (REQ-AI-006) and returns an `isError` result naming the mode —
-the UI hides nothing to achieve this; the check is the rule.
+the UI hides nothing to achieve this; the check is the rule. With `ASSISTANT_ALLOW_WRITE=0`
+(REQ-CFG-046, REQ-AI-017) the dispatcher refuses every `write` tool before it looks at the session
+flag, with the code `writes_disabled`, and `tools/list` offers the `read` tools only — a model
+that is never shown a write tool does not plan around one, while the refusal stays the rule for a
+client that calls one anyway. `Tools` takes the switch as a constructor argument from
+`AssistantController`, so the dispatcher reads configuration, never the environment.
 
 | Tool | Mode | Upstream call |
 |---|---|---|
@@ -209,6 +214,12 @@ Results are plain JSON numbers/strings; tool text summaries round to four signif
 * The toggle is a form POST `/admin?action=assistant_mode` (`on|off`) setting the session flag; the
   button state and a persistent read-only notice render from it (REQ-AI-006). `Session::assistantWriteMode()`
   / `setAssistantWriteMode()` hold the flag; it resets with the session.
+* **Writes switched off for the installation** (`ASSISTANT_ALLOW_WRITE=0`, REQ-AI-017): the page
+  renders the read-only badge and the notice `admin.assistant.mode.disabled` in place of the form,
+  so there is no "Enable changes" button; `setAssistantMode()` sets the flag to off whatever it
+  was asked, and flashes that notice instead of the "may now make changes" line. A session that
+  switched to read-write before the setting changed keeps the flag, but every write tool is
+  refused at the dispatcher (§3), and the page shows it read-only.
 * The MCP client reads the current mode only as a display default — the server never trusts it (§3).
 
 ## 7. Artifacts
@@ -231,13 +242,13 @@ Results are plain JSON numbers/strings; tool text summaries round to four signif
   unpacks alone and in any order. The parts carry exactly the artifacts the script installed and
   verified plus `models/app-config.json` (part 1, with the configs and the compiled library first,
   then the shards in numeric order); strays in the directory never travel. Parts are filled from the
-  uncompressed sizes against `PACKAGE_MAX_BYTES` (default 2 000 000 000) minus a reserve for tar
+  uncompressed sizes against `PACKAGE_MAX_BYTES` (default 1 000 000 000) minus a reserve for tar
   headers, block padding and gzip's overhead on incompressible data — q4 weights compress by about
   10 %, so a part is never meaningfully smaller than its files — and every finished part is measured
   against the limit again; a single file larger than a part is an error, not a split file.
   `MODEL_SHA256SUMS` lists the pinned digests, not a fresh hash of the disk, in `sha256sum -c`
   format relative to `web/assets/`; `SHA256SUMS` covers the parts and the two text files. The
-  default 8B model packs into three parts of at most ~1.75 GB.
+  default 8B model packs into five parts of at most ~0.9 GB.
 * **Which models can be used at all.** The bundle gates `ChatCompletionRequest.tools` on model ids it
   hard-codes (`functionCallingModelIds`: the compiled Hermes-2-Pro and Hermes-3 models), but since the
   client writes its own tool protocol (§5) no request carries `tools`, and that gate no longer applies.

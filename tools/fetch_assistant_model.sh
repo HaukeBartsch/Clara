@@ -22,7 +22,7 @@
 #
 # `--package` turns the verified install into a transfer package for a host that cannot run the
 # fetch itself: dist/clara-assistant-<MODEL_ID>/ holding the files as independent .tar.gz parts,
-# none larger than 2 GB (PACKAGE_MAX_BYTES), plus SHA256SUMS, MODEL_SHA256SUMS and a README.txt.
+# none larger than 1 GB (PACKAGE_MAX_BYTES), plus SHA256SUMS, MODEL_SHA256SUMS and a README.txt.
 #
 # The URLs mirror the records baked into the vendored web-llm bundle (v0.2.86): weights from
 # huggingface.co/mlc-ai, the compiled library from mlc-ai/binary-mlc-llm-libs under the same
@@ -57,7 +57,7 @@ Environment:
                         vram_required_MB in app-config.json grows with it.
   PACKAGE_DIR           where --package writes (default: dist/ in the repository); the package
                         is the directory clara-assistant-<MODEL_ID>/ inside it, replaced whole
-  PACKAGE_MAX_BYTES     largest size of one compressed part (default 2000000000, i.e. 2 GB)
+  PACKAGE_MAX_BYTES     largest size of one compressed part (default 1000000000, i.e. 1 GB)
 USAGE
 }
 
@@ -498,9 +498,10 @@ if [[ "${PACKAGE}" != "1" ]]; then exit 0; fi
 
 # --package: the install above as a transfer package for a host that cannot run this script against
 # the internet. Transfer channels (upload forms, USB sticks with FAT32, some file-exchange services)
-# refuse a file over 2 GB, and an 8B model is twice that, so the files are split across several
-# archives. Each part is a complete .tar.gz of whole files rather than a byte-range slice of one
-# archive: every part unpacks on its own, in any order, and a damaged part costs only its own files.
+# refuse a file over 2 GB, others draw the line at 1 GB, and an 8B model is four times that, so the
+# files are split across several archives. Each part is a complete .tar.gz of whole files rather
+# than a byte-range slice of one archive: every part unpacks on its own, in any order, and a
+# damaged part costs only its own files.
 #
 # The parts hold exactly the artifacts this script installed and verified — the three JSONs, the
 # tokenizer files and shards from ${LIST}, the compiled library — plus app-config.json; nothing else
@@ -512,7 +513,7 @@ if [[ "${PACKAGE}" != "1" ]]; then exit 0; fi
 # a file is never meaningfully smaller than the file; the budget allows for tar headers and padding
 # and for gzip's worst case on incompressible input, and every finished part is measured against
 # the limit again so a miscalculation fails here instead of at the transfer.
-PACKAGE_MAX_BYTES="${PACKAGE_MAX_BYTES:-2000000000}"
+PACKAGE_MAX_BYTES="${PACKAGE_MAX_BYTES:-1000000000}"
 [[ "${PACKAGE_MAX_BYTES}" =~ ^[0-9]+$ ]] || die "PACKAGE_MAX_BYTES must be a number of bytes"
 (( PACKAGE_MAX_BYTES >= 104857600 )) || die "PACKAGE_MAX_BYTES below 100 MB cannot hold a weight shard"
 PACKAGE_ROOT="${PACKAGE_DIR:-${REPO_ROOT}/dist}"

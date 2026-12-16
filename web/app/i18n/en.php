@@ -544,6 +544,7 @@ return [
     'admin.assistant.mode.turn_off' => 'Back to read-only',
     'admin.assistant.mode.on' => 'The assistant may now make changes; every one still asks for your confirmation first, and the API checks permissions as always.',
     'admin.assistant.mode.off' => 'The assistant is back to read-only: change tools are refused server-side.',
+    'admin.assistant.mode.disabled' => 'Changes through the assistant are switched off on this installation (ASSISTANT_ALLOW_WRITE=0); it can only read.',
     'admin.assistant.placeholder' => 'Ask about a project, its data, or describe a change…',
     'admin.assistant.hint' => 'Enter sends the message; Shift+Enter starts a new line.',
     'admin.assistant.new_chat' => 'New chat',

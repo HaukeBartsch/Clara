@@ -185,6 +185,12 @@ Per client `N` (1…3); a client exists when its `ID` is set.
 | `SSO_CLIENT_N_REDIRECT_URI` | api, web | absolute URL | — | for client N | the client page codes are sent to, compared byte for byte with the request's `redirect_uri` (REQ-AUTH-093); no user info, no fragment; `https` in production |
 | `SSO_CLIENT_N_LOGOUT_URI` | api, web | absolute URL | empty → `/login` | — | where `POST /sso/logout` returns the browser (REQ-AUTH-094); same rules as the redirect URI |
 
+### 3.15 Clara assistant (web)
+
+| Variable | Component | Type | Default | Required | Description |
+|---|---|---|---|---|---|
+| `ASSISTANT_ALLOW_WRITE` | web | `0`\|`1` | `1` | — | whether the Clara assistant may change anything on this installation (REQ-CFG-046, REQ-AI-017). With `0` the Assistant page shows no "Enable changes" switch and says that changes are disabled here, `POST /admin?action=assistant_mode` leaves the session read-only, `tools/list` offers only the read tools, and the MCP dispatcher refuses every write tool whatever the session flag says (`AI_Assistant_Design.md` §3, §6). Anything but `0` or `1` refuses startup (§4.1) |
+
 ## 4. Validation Rules and Startup Behavior
 
 ### 4.1 Required-at-startup matrix
@@ -211,6 +217,7 @@ Per client `N` (1…3); a client exists when its `ID` is set.
 | when `SMTP_HOST` is set: `OTP_MAIL_FROM` set and parseable (email method active; unset SMTP → method unavailable, no startup failure) | required | required (REQ-CFG-028) |
 | `UI_THEME` ∈ {`bootstrap`, `darkly`, `yeti`, `slate`, `united`, `materia`} (default `bootstrap`) | required | required (GD-26, REQ-CFG-031) |
 | `MONITORING_PERIOD_MINUTES` is an integer ≥ 1 and ≤ 1440 (default `10`) | required | required (REQ-CFG-034) |
+| **web**: `ASSISTANT_ALLOW_WRITE` ∈ {`0`,`1`} (default `1`) | required | required (REQ-CFG-046) |
 | `OAUTH2_N_ROLES_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-037) |
 | **api**: `OAUTH2_N_ADMIN_ATTR` and `OAUTH2_N_ADMIN_VALUE` are both set or both empty; `OAUTH2_N_ADMIN_ATTR`, when set, is one claim name — no whitespace, no comma | required | required (REQ-CFG-045) |
 | **api**: every `OAUTH2_N_USERNAME_ATTR`, when set, is one claim name — no whitespace, no comma; `OAUTH2_N_LINK_BY_USERNAME` ∈ {`0`,`1`} (default `0`), and `1` only with `OAUTH2_N_USERNAME_ATTR` set | required | required (REQ-CFG-044) |
@@ -345,6 +352,10 @@ UI_THEME=bootstrap
 # monitoring charts (web) — how far back the Monitoring page's charts reach, in minutes;
 # timepoints older than this period are dropped (REQ-CFG-034). 1…1440, default 10
 MONITORING_PERIOD_MINUTES=10
+
+# Clara assistant (web) — 0 keeps the assistant read-only for everyone: no "Enable changes"
+# switch, every write tool refused (REQ-CFG-046, REQ-AI-017). 0 or 1, default 1
+#ASSISTANT_ALLOW_WRITE=1
 
 # sign-in for registered applications (api, web; REQ-CFG-038) — up to three clients
 #SSO_CLIENT_1_ID=fiona
