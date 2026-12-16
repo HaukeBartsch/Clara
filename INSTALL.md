@@ -1013,6 +1013,21 @@ the model files, which are not in git. `tools/fetch_assistant_model.sh` pulls th
 `/opt/clara/web/assets/models/` afterwards. Without the files the assistant is simply unavailable, and
 everything else works (`Design/AI_Assistant_Design.md` §5).
 
+When the server is set up remotely, or the copy has to pass a channel with a file-size limit, let the
+script build a transfer package instead. Every compressed part is at most 2 GB (`PACKAGE_MAX_BYTES`
+changes the limit) and unpacks on its own:
+
+```console
+tools/fetch_assistant_model.sh --package              # fetch, verify, then package into dist/
+tools/fetch_assistant_model.sh --verify --package     # package an existing install, no network
+```
+
+Copy the whole `dist/clara-assistant-<MODEL_ID>/` directory to the server and follow its
+`README.txt`: `sha256sum -c SHA256SUMS`, unpack every part with
+`tar -xzf <part> -C /opt/clara/web/assets --no-same-owner`, fix ownership, mode and SELinux labels
+as in section 7, then check the unpacked files against `MODEL_SHA256SUMS`, the pinned hashes. Part 1
+carries `app-config.json`, which selects the packaged model.
+
 The script installs nothing it cannot match against `tools/assistant_model_hashes.txt`, one SHA-256 per
 artifact:
 

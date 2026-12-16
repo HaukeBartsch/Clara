@@ -223,6 +223,21 @@ Results are plain JSON numbers/strings; tool text summaries round to four signif
   URLs all point into this directory (REQ-AI-003). The script keeps any file already present with
   the size it promises, so a run interrupted halfway is finished by running it again; `--force`
   fetches everything anew. Absent or incomplete artifacts are a supported state (§5).
+* **Transfer package (REQ-AI-016).** `--package` (with `--verify`, from an existing install and
+  without network) writes `dist/clara-assistant-<MODEL_ID>/` (`PACKAGE_DIR` moves it), replacing an
+  earlier package of the same model: parts named `…-partNN-of-MM.tar.gz`, `MODEL_SHA256SUMS`,
+  `SHA256SUMS` and a `README.txt` with the server steps. Each part is a complete `.tar.gz` of whole
+  files with paths relative to `web/assets/` — not a byte-range split of one archive — so every part
+  unpacks alone and in any order. The parts carry exactly the artifacts the script installed and
+  verified plus `models/app-config.json` (part 1, with the configs and the compiled library first,
+  then the shards in numeric order); strays in the directory never travel. Parts are filled from the
+  uncompressed sizes against `PACKAGE_MAX_BYTES` (default 2 000 000 000) minus a reserve for tar
+  headers, block padding and gzip's overhead on incompressible data — q4 weights compress by about
+  10 %, so a part is never meaningfully smaller than its files — and every finished part is measured
+  against the limit again; a single file larger than a part is an error, not a split file.
+  `MODEL_SHA256SUMS` lists the pinned digests, not a fresh hash of the disk, in `sha256sum -c`
+  format relative to `web/assets/`; `SHA256SUMS` covers the parts and the two text files. The
+  default 8B model packs into three parts of at most ~1.75 GB.
 * **Which models can be used at all.** The bundle gates `ChatCompletionRequest.tools` on model ids it
   hard-codes (`functionCallingModelIds`: the compiled Hermes-2-Pro and Hermes-3 models), but since the
   client writes its own tool protocol (§5) no request carries `tools`, and that gate no longer applies.

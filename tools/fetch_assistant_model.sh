@@ -20,6 +20,10 @@
 # including this one on an air-gapped host fed by hand — verifies against that review. `--verify`
 # re-checks an existing install without downloading anything.
 #
+# `--package` turns the verified install into a transfer package for a host that cannot run the
+# fetch itself: dist/clara-assistant-<MODEL_ID>/ holding the files as independent .tar.gz parts,
+# none larger than 2 GB (PACKAGE_MAX_BYTES), plus SHA256SUMS, MODEL_SHA256SUMS and a README.txt.
+#
 # The URLs mirror the records baked into the vendored web-llm bundle (v0.2.86): weights from
 # huggingface.co/mlc-ai, the compiled library from mlc-ai/binary-mlc-llm-libs under the same
 # modelVersion path. Re-run after bumping the bundle to refresh both together (§3 review rule).
@@ -27,7 +31,7 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-usage: tools/fetch_assistant_model.sh [--force] [--pin] [--verify]
+usage: tools/fetch_assistant_model.sh [--force] [--pin] [--verify] [--package]
 
 Fetches the model artifacts named by MODEL_ID (default Hermes-3-Llama-3.1-8B-q4f32_1-MLC) into
 web/assets/models/<MODEL_ID>/. Anything already present with the size it promises is kept,
@@ -40,6 +44,10 @@ SHA-256 pinned in tools/assistant_model_hashes.txt; without that file nothing in
                 tools/assistant_model_hashes.txt for review — run it once, from a trusted network,
                 then commit what it wrote
   --verify      check what is on disk against the pinned hashes and download nothing
+  --package     after the install is complete and verified, write a transfer package for a
+                remote or air-gapped host: compressed parts of at most PACKAGE_MAX_BYTES each,
+                every part a self-contained .tar.gz that unpacks into web/assets/ on its own,
+                plus checksums and install instructions. With --verify nothing is downloaded.
 
 Environment:
   MODEL_ID              which model to install (see the case list in this script)
@@ -47,18 +55,23 @@ Environment:
                         trained at (8192 for a Llama-3.1-based Hermes-3), not the largest it
                         declares — the KV cache is allocated for the whole window up front, and
                         vram_required_MB in app-config.json grows with it.
+  PACKAGE_DIR           where --package writes (default: dist/ in the repository); the package
+                        is the directory clara-assistant-<MODEL_ID>/ inside it, replaced whole
+  PACKAGE_MAX_BYTES     largest size of one compressed part (default 2000000000, i.e. 2 GB)
 USAGE
 }
 
 FORCE="${FORCE:-0}"
 PINNING="${PIN_MODEL_HASHES:-0}"
 VERIFY_ONLY=0
+PACKAGE=0
 for arg in "$@"; do
   case "${arg}" in
     -h | --help) usage; exit 0 ;;
     --force) FORCE=1 ;;
     --pin) PINNING=1 ;;
     --verify) VERIFY_ONLY=1 ;;
+    --package) PACKAGE=1 ;;
     *) echo "unknown argument ${arg} (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -317,10 +330,11 @@ printf("== %d shards, %d tokenizer files, tensor-cache.json and the compiled lib
 '
 
 # --verify stops here: the install is on disk, every artifact matched its pinned hash, and a check
-# run for reassurance should not also be a write.
+# run for reassurance should not also be a write. --verify --package goes on: app-config.json is
+# derived from the files just verified and has to travel with them.
 if [[ "${VERIFY_ONLY}" == "1" ]]; then
   echo "== verified against ${HASH_FILE}"
-  exit 0
+  if [[ "${PACKAGE}" != "1" ]]; then exit 0; fi
 fi
 
 # --pin records what was just fetched as the hashes every later run will demand. This is
@@ -479,3 +493,158 @@ cat > "${REPO_ROOT}/web/assets/models/app-config.json" <<JSON
 JSON
 
 echo "== done: $(du -sh "${DEST}" | cut -f1) installed; app-config.json written."
+
+if [[ "${PACKAGE}" != "1" ]]; then exit 0; fi
+
+# --package: the install above as a transfer package for a host that cannot run this script against
+# the internet. Transfer channels (upload forms, USB sticks with FAT32, some file-exchange services)
+# refuse a file over 2 GB, and an 8B model is twice that, so the files are split across several
+# archives. Each part is a complete .tar.gz of whole files rather than a byte-range slice of one
+# archive: every part unpacks on its own, in any order, and a damaged part costs only its own files.
+#
+# The parts hold exactly the artifacts this script installed and verified — the three JSONs, the
+# tokenizer files and shards from ${LIST}, the compiled library — plus app-config.json; nothing else
+# that happens to sit in the directory (a stray .part from an interrupted run, another model) travels.
+# Paths inside the archives are relative to web/assets/, so on the server every part unpacks with
+# `tar -xzf <part> -C /opt/clara/web/assets`.
+#
+# Parts are filled from the uncompressed sizes. Quantized weights hardly compress, so the archive of
+# a file is never meaningfully smaller than the file; the budget allows for tar headers and padding
+# and for gzip's worst case on incompressible input, and every finished part is measured against
+# the limit again so a miscalculation fails here instead of at the transfer.
+PACKAGE_MAX_BYTES="${PACKAGE_MAX_BYTES:-2000000000}"
+[[ "${PACKAGE_MAX_BYTES}" =~ ^[0-9]+$ ]] || die "PACKAGE_MAX_BYTES must be a number of bytes"
+(( PACKAGE_MAX_BYTES >= 104857600 )) || die "PACKAGE_MAX_BYTES below 100 MB cannot hold a weight shard"
+PACKAGE_ROOT="${PACKAGE_DIR:-${REPO_ROOT}/dist}"
+mkdir -p "${PACKAGE_ROOT}"
+PACKAGE_ROOT="$(cd "${PACKAGE_ROOT}" && pwd)"
+PACKAGE_NAME="clara-assistant-${MODEL_ID}"
+PACKAGE_OUT="${PACKAGE_ROOT}/${PACKAGE_NAME}"
+PACKAGE_TMP="${PACKAGE_ROOT}/.${PACKAGE_NAME}.tmp"
+ASSETS_DIR="${REPO_ROOT}/web/assets"
+MODEL_REL="models/${MODEL_ID}/resolve/main"
+
+# bsdtar (macOS) adds ._* AppleDouble files and extended attributes unless told not to; GNU tar
+# knows neither option (the same split as tools/build_release.sh).
+if tar --version 2>/dev/null | grep -q bsdtar; then
+  make_part() { COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --uid 0 --gid 0 -czf "$1" -C "${ASSETS_DIR}" -T "$2"; }
+else
+  make_part() { tar --owner=0 --group=0 --numeric-owner -czf "$1" -C "${ASSETS_DIR}" -T "$2"; }
+fi
+
+# The package's file list, in the order the parts take them: the small files first, so part 1
+# carries the configs and the compiled library, then the weight shards in their numeric order.
+PACKAGE_FILES="$(mktemp)"
+trap 'rm -f "${LIST}" "${HASH_TMP}" "${PACKAGE_FILES}"; rm -rf "${PACKAGE_TMP}"' EXIT
+{
+  echo "models/app-config.json"
+  for f in mlc-chat-config.json ndarray-cache.json tensor-cache.json "${WASM}"; do
+    echo "${MODEL_REL}/${f}"
+  done
+  { cut -f1 "${LIST}" | grep -v '^params_shard_' || true; } | sed "s|^|${MODEL_REL}/|"
+  { cut -f1 "${LIST}" | grep '^params_shard_' || true; } | sort -t_ -k3 -n | sed "s|^|${MODEL_REL}/|"
+} | awk '!seen[$0]++' > "${PACKAGE_FILES}"
+
+# Assign files to parts: a file goes into the current part while the part's worst-case archive size
+# stays inside the budget, otherwise it opens the next part. Worst case per file: its content
+# rounded up to 512-byte blocks plus 1536 bytes of headers (a pax extended header and the ustar one).
+# Per part: 10240 bytes of end-of-archive blocking, and gzip's stored-block overhead on
+# incompressible data (5 bytes per 64 KiB, under 0.01 %) which the 0.1 % reserve below covers.
+rm -rf "${PACKAGE_TMP}"
+mkdir -p "${PACKAGE_TMP}/lists"
+PART_BUDGET=$(( PACKAGE_MAX_BYTES - PACKAGE_MAX_BYTES / 1000 - 65536 ))
+part=1
+part_bytes=10240
+total_bytes=0
+: > "${PACKAGE_TMP}/lists/1"
+while IFS= read -r rel; do
+  [[ -f "${ASSETS_DIR}/${rel}" ]] || die "package: ${rel} is missing from the install"
+  size=$(( $(wc -c < "${ASSETS_DIR}/${rel}") ))
+  cost=$(( (size + 511) / 512 * 512 + 1536 ))
+  (( cost + 10240 <= PART_BUDGET )) || die "package: ${rel} (${size} bytes) does not fit into one part of ${PACKAGE_MAX_BYTES} bytes"
+  if (( part_bytes + cost > PART_BUDGET )); then
+    part=$(( part + 1 ))
+    part_bytes=10240
+    : > "${PACKAGE_TMP}/lists/${part}"
+  fi
+  echo "${rel}" >> "${PACKAGE_TMP}/lists/${part}"
+  part_bytes=$(( part_bytes + cost ))
+  total_bytes=$(( total_bytes + size ))
+done < "${PACKAGE_FILES}"
+PARTS="${part}"
+
+echo "== packaging $(wc -l < "${PACKAGE_FILES}" | tr -d ' ') files ($(( total_bytes / 1024 / 1024 )) MB) into ${PARTS} part(s) of at most ${PACKAGE_MAX_BYTES} bytes"
+width=${#PARTS}
+(( width >= 2 )) || width=2
+PART_NAMES=()
+for (( i = 1; i <= PARTS; i++ )); do
+  name="$(printf '%s-part%0*d-of-%0*d.tar.gz' "${PACKAGE_NAME}" "${width}" "${i}" "${width}" "${PARTS}")"
+  make_part "${PACKAGE_TMP}/${name}" "${PACKAGE_TMP}/lists/${i}" || die "package: could not write ${name}"
+  got=$(( $(wc -c < "${PACKAGE_TMP}/${name}") ))
+  (( got <= PACKAGE_MAX_BYTES )) || die "package: ${name} came out at ${got} bytes, above ${PACKAGE_MAX_BYTES}"
+  echo "-- ${name}: $(wc -l < "${PACKAGE_TMP}/lists/${i}" | tr -d ' ') files, ${got} bytes"
+  PART_NAMES+=("${name}")
+done
+
+# MODEL_SHA256SUMS: one line per packaged file, relative to web/assets/, in sha256sum's format, so
+# the receiving host can check what it unpacked without this repository. The digests are the
+# reviewed ones from the pinned manifest — every file was verified against it above — not a fresh
+# hash of whatever is on disk now; app-config.json is generated here and hashed as written.
+php -r '
+$pinned = [];
+foreach (file($_SERVER["argv"][1], FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+    $m = preg_split("/\s+/", trim($line), 2);
+    if (count($m) === 2) { $pinned[$m[1]] = $m[0]; }
+}
+$model = $_SERVER["argv"][3];
+$assets = $_SERVER["argv"][4];
+foreach (file($_SERVER["argv"][2], FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $rel) {
+    if ($rel === "models/app-config.json") {
+        $hash = hash_file("sha256", $assets . "/" . $rel);
+    } else {
+        $hash = $pinned[$model . "/" . basename($rel)] ?? null;
+        if ($hash === null) { fwrite(STDERR, sprintf("%s has no pinned hash\n", $rel)); exit(1); }
+    }
+    printf("%s  %s\n", $hash, $rel);
+}
+' "${HASH_FILE}" "${PACKAGE_FILES}" "${MODEL_ID}" "${ASSETS_DIR}" > "${PACKAGE_TMP}/MODEL_SHA256SUMS" \
+  || die "package: could not write MODEL_SHA256SUMS"
+
+first_part="${PART_NAMES[0]}"
+cat > "${PACKAGE_TMP}/README.txt" <<README
+CLARA assistant model: ${MODEL_ID}
+Packaged $(date -u +%Y-%m-%dT%H:%M:%SZ) by tools/fetch_assistant_model.sh --package
+
+${PARTS} archive(s), each at most ${PACKAGE_MAX_BYTES} bytes. Every part is a complete .tar.gz
+that unpacks on its own into the web root's assets directory; all of them are needed.
+Part 1 carries models/app-config.json, which selects this model and replaces any existing one.
+
+On the CLARA server (INSTALL.md section 14.1), from the directory holding these files:
+
+  # 1. check the transfer
+  sha256sum -c SHA256SUMS
+
+  # 2. unpack every part
+  for p in ${PACKAGE_NAME}-part*.tar.gz; do
+    tar -xzf "\$p" -C /opt/clara/web/assets --no-same-owner
+  done
+  chown -R root:root /opt/clara/web/assets/models
+  chmod -R u=rwX,go=rX /opt/clara/web/assets/models
+  restorecon -R /opt/clara/web/assets/models
+
+  # 3. check what was unpacked against the reviewed hashes
+  pkg="\$PWD"; (cd /opt/clara/web/assets && sha256sum -c --quiet "\$pkg/MODEL_SHA256SUMS")
+
+The assistant (Control Panel -> Assistant) picks the model up on its next page load; no restart.
+README
+
+(
+  cd "${PACKAGE_TMP}"
+  php -r 'foreach (array_slice($_SERVER["argv"], 1) as $f) { printf("%s  %s\n", hash_file("sha256", $f), $f); }' \
+    "${PART_NAMES[@]}" MODEL_SHA256SUMS README.txt > SHA256SUMS
+) || die "package: could not write SHA256SUMS"
+
+rm -rf "${PACKAGE_TMP}/lists"
+rm -rf "${PACKAGE_OUT}"
+mv "${PACKAGE_TMP}" "${PACKAGE_OUT}"
+echo "== package written to ${PACKAGE_OUT} (${PARTS} part(s), starting with ${first_part}); see README.txt there"

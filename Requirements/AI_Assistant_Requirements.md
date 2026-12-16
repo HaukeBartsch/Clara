@@ -33,6 +33,7 @@ Go layers from data the API already exposes.
 | REQ-AI-001 | The assistant MUST live in the Control Panel as one further section (`/admin?section=assistant`, DEV-AI-1), reachable by `is_admin` only — the same guard every other Control Panel section uses (REQ-UI-047). It MUST NOT be a separate login surface: it acts as the signed-in administrator, and no second identity or credential exists. |
 | REQ-AI-002 | Model inference MUST happen entirely in the browser via WebLLM/WebGPU (the master spec's "webllm based interface"). A prompt, completion, tool argument or record value MUST NOT be sent to a model outside the administrator's browser; the server MUST NOT run or proxy inference. |
 | REQ-AI-003 | Model artifacts — weights, compiled library, chat config — MUST be served from this application's own origin under `web/assets/models/`, fetched at installation time (ASM-AI-2). At runtime the browser MUST NOT request model or library bytes from any other origin: the assistant works with no internet access exactly like every other page (REQ-TECH-001, ASM-TECH-2, REQ-TECH-027). |
+| REQ-AI-016 | The installation MUST also reach a host that cannot fetch the artifacts itself: `tools/fetch_assistant_model.sh --package` MUST write the verified install as a transfer package of compressed archives **no larger than 2 GB each** (the largest file many transfer channels accept), each a self-contained archive of whole files that unpacks on its own into `web/assets/`, together with checksums of the archives and a per-file list of the pinned hashes (REQ-AI-003's integrity rule) so the receiving host can check the transfer and the unpacked files without the repository. |
 
 ## 3. MCP integration
 
@@ -71,7 +72,7 @@ Go layers from data the API already exposes.
 | ID | Assumption |
 |---|---|
 | ASM-AI-1 | Administrators' workstations have WebGPU-capable browsers and enough VRAM for the installed quantized tool-calling model (a q4-class 8B model needs roughly 4–5 GB); the page degrades to a message, not a crash, when they do not. |
-| ASM-AI-2 | Model artifacts are placed under `web/assets/models/` at installation time by `tools/fetch_assistant_model.sh` (network available then); production hosts serve them without ever fetching them. |
+| ASM-AI-2 | Model artifacts are placed under `web/assets/models/` at installation time by `tools/fetch_assistant_model.sh` (network available then), either directly or as its transfer package unpacked on a host without that network (REQ-AI-016); production hosts serve them without ever fetching them. |
 
 ## 8. Decision Records
 
